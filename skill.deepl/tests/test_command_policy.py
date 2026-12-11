@@ -410,6 +410,7 @@ class SkillShapeTests(unittest.TestCase):
             "pass `auth_key`",
             "`--location-trusted`",
             "`--retry 3`",
+            "upload it with `-T body.json`",
         )
         for text in flagged:
             self.assertTrue(forbidden_mentions(text), text)
@@ -422,6 +423,10 @@ class SkillShapeTests(unittest.TestCase):
             "`/v3/languages?resource=translate_text` and https://www.deepl.com/en/pro-license",
             "`text`, `source_lang`, `target_lang`, `formality`, `show_billed_characters`",
             "`[ -n \"$DEEPL_FILE\" ]`, `rm -f`, `ls -la`, U+200C, en-US, 2026-12-06",
+            "`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, `ulimit -c unlimited`",
+            "bash's `set -T` or `extdebug`, `POSIX_JOBS`",
+            "`DEEPL_KEY= DEEPL_FILE=` under `set -u` or `set -e`, bash's `TMOUT`, Control-C",
+            "`command rm -f`, an `rm` alias or function, and ksh93's `read -s`",
             "```sh\ncurl -v -H x https://api-us.deepl.com/v1/\n```\n",
         )
         for text in passed:

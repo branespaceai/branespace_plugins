@@ -74,35 +74,60 @@ ENV_LINE = (
     "env | grep -oiE "
     "'^(https?_proxy|all_proxy|no_proxy|ssl_cert_file|ssl_cert_dir|curl_ca_bundle)='"
 )
-# Written in one block, in this order: the key is read without echo, routed by its suffix and
-# written by the shell's own printf, so it is in no command line, no history and no other
-# process's argv, and a free key can only reach free.curl. `rm -f` first removes an old key file,
-# or a link in its place, so the key is never written through a link; `>|` writes even when the
-# shell's noclobber option is set; and a failed removal, write or chmod clears the name, so the
-# last line reports that no key was saved. The parentheses make the shell read the whole pasted block
-# before `read -rs` runs; without them a shell that runs pasted lines one at a time (bash 3.2, or
-# any shell without bracketed paste) gives `read` the next pasted line, and the key pasted after
-# it runs as a command and lands in the history. They also make the block a subshell, so the key
-# and the umask end with it however it ends, Control-C included (zsh skips the rest of a brace
-# group then), and its first line turns off tracing and exporting and drops variables of the same
-# names. The allowed characters are listed one by one: in a
-# UTF-8 locale, macOS's bash 3.2 lets a range such as A-Z match accented and full-width letters.
+# Written in one block, in this order: the key is read without echo, checked, routed by its suffix
+# and written by the shell's own printf, so it is in no command line, no history and no other
+# process's argv, and a free key can only reach free.curl. `command rm -f` first removes an old key
+# file, or a link in its place, so the key is never written through a link, and `command` skips an
+# `rm` alias or function of the user's, such as a trash wrapper that would keep the old key file;
+# `>|` writes even when the shell's noclobber option is set; and a failed removal, write or chmod
+# clears the name, so the last line reports that no key was saved. The parentheses make the shell
+# read the whole pasted block before `read -rs` runs; without them a shell that runs pasted lines
+# one at a time (bash 3.2, or any shell without bracketed paste) gives `read` the next pasted line,
+# and the key pasted after it runs as a command and lands in the history. They also make the block a
+# subshell, so the key and the umask end with it however it ends, Control-C included (zsh skips the
+# rest of a brace group then), and its first line turns off tracing and exporting and drops
+# variables of the same names. Its second line turns off job control in the block, makes Control-Z
+# do nothing at the prompt (stopped there and resumed with `fg`, the block went on waiting with the
+# terminal's echo on), drops a DEBUG trap the block inherited, and turns off core files for the
+# block and the commands it runs. With zsh's POSIX_JOBS, the block showed its prompt and ended at
+# once, as `read` failed; with a DEBUG trap and the `set -T` or `extdebug` of bash 5.1 or 5.2, the
+# trap handed the terminal back to the shell after `mkdir` and `chmod`, and the block stopped in
+# `read -rs`; with core files on in the user's shell, Control-\ after the read ended the block with
+# a core file in the current folder that held the key. The loop asks again after an empty line and
+# after anything not shaped like a DeepL key, so a `fg` typed at the prompt out of habit, or the
+# block pasted again, is never taken as the key and never runs in the shell; Control-D ends the loop
+# and drops what was pasted, so nothing is saved. Both names start empty before the loop, so the
+# lines after it run under `set -u` too, where an unset DEEPL_FILE stopped the block before its
+# report. `trap - TSTP` gives Control-Z back once the key is read: zsh runs `rm` and `chmod` with
+# Control-Z at its default, so with it ignored in the block, a stopped command left the block
+# waiting without end. The allowed characters are listed one by one: in a UTF-8 locale, macOS's bash
+# 3.2 lets a range such as A-Z match accented and full-width letters. The first `case` line also
+# refuses more than four hyphens, since `?` in the second matches a hyphen too.
 # The prompt the read loop prints; the loop asks again after an empty line, so an extra Return
 # (needed where a pasted block waits for one) does no harm.
 KEY_PROMPT = "DeepL API key (hidden), then Return: "
+# DeepL's key shape, as SKILL.md describes it: 32 hexadecimal digits in groups of 8, 4, 4, 4 and
+# 12 joined by hyphens, followed by `:fx` for a free key.
+KEY_DIGITS = "0123456789abcdefABCDEF"
+KEY_SHAPE = "-".join("?" * size for size in (8, 4, 4, 4, 12))
 KEY_LINES = (
     "(",
     "set +x +a; unset DEEPL_KEY DEEPL_FILE",
+    "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    "DEEPL_KEY=; while [ -z \"$DEEPL_KEY\" ]; do printf 'DeepL API key (hidden), then Return: '; "
-    "read -rs DEEPL_KEY || break; printf '\\n'; done",
-    'case "$DEEPL_KEY" in '
-    "*[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*"
-    "|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; "
-    "*:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac",
-    f'[ -n "$DEEPL_FILE" ] && rm -f {CONFIG_HOME}/"$DEEPL_FILE" && printf '
+    "DEEPL_KEY= DEEPL_FILE=",
+    'while [ -z "$DEEPL_KEY" ]; do',
+    f"  printf '{KEY_PROMPT}'",
+    "  read -rs DEEPL_KEY || { DEEPL_KEY=; break; }",
+    "  printf '\\n'",
+    f'  case "${{DEEPL_KEY%:fx}}" in *[^{KEY_DIGITS}-]*|*-*-*-*-*-*) DEEPL_KEY= ;; esac',
+    f'  case "${{DEEPL_KEY%:fx}}" in {KEY_SHAPE}) ;; *) DEEPL_KEY= ;; esac',
+    "done",
+    "trap - TSTP",
+    'case "$DEEPL_KEY" in *:fx) DEEPL_FILE=free.curl ;; ?*) DEEPL_FILE=pro.curl ;; esac',
+    f'[ -n "$DEEPL_FILE" ] && command rm -f {CONFIG_HOME}/"$DEEPL_FILE" && printf '
     '\'header = "Authorization: DeepL-Auth-Key %s"\\n\' '
     f'"$DEEPL_KEY" >| {CONFIG_HOME}/"$DEEPL_FILE" && chmod 600 {CONFIG_HOME}/"$DEEPL_FILE" '
     "|| DEEPL_FILE=",
@@ -115,7 +140,7 @@ USER_TERMINAL_LINES = frozenset(
         "curl --version",
         "command -v curl",
         ENV_LINE,
-        *KEY_LINES,
+        *(line.strip() for line in KEY_LINES),
         f"ls -la {CONFIG_HOME}",
         *CHECK_LINES.values(),
         REMOVE_LINE,
@@ -285,12 +310,15 @@ def forbidden_mentions(text: str) -> Counter:
     """Count forbidden curl options, routes, hosts, schemes and body keys outside fences.
 
     `command -v`, `read -rs`, `ls -la` and `rm -f` are commands the user runs in their own
-    terminal, and `[ -n` is the shell's test, not curl options.
+    terminal, `read -s` is the ksh93 read that the setup warns of, `[ -n` is the shell's test,
+    `set -T`, `set -u` and `set -e` the shell's options and `ulimit -c` its limit on core files,
+    not curl options.
     """
     text = prose(text)
     for command, plain in (
-        ("command -v", "command"), ("read -rs", "read"), ("ls -la", "ls"), ("rm -f", "rm"),
-        ("[ -n", "["),
+        ("command -v", "command"), ("read -rs", "read"), ("read -s", "read"), ("ls -la", "ls"),
+        ("rm -f", "rm"), ("[ -n", "["), ("set -T", "set"), ("set -u", "set"), ("set -e", "set"),
+        ("ulimit -c", "ulimit"),
     ):
         text = text.replace(command, plain)
     counted: Counter = Counter()

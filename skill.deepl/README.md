@@ -195,52 +195,108 @@ them into a conversation.
 ```sh
 (
 set +x +a; unset DEEPL_KEY DEEPL_FILE
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 mkdir -p -m 700 ~/.config/brane-deepl
 chmod 700 ~/.config/brane-deepl
 umask 077
-DEEPL_KEY=; while [ -z "$DEEPL_KEY" ]; do printf 'DeepL API key (hidden), then Return: '; read -rs DEEPL_KEY || break; printf '\n'; done
-case "$DEEPL_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; *:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac
-[ -n "$DEEPL_FILE" ] && rm -f ~/.config/brane-deepl/"$DEEPL_FILE" && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
+DEEPL_KEY= DEEPL_FILE=
+while [ -z "$DEEPL_KEY" ]; do
+  printf 'DeepL API key (hidden), then Return: '
+  read -rs DEEPL_KEY || { DEEPL_KEY=; break; }
+  printf '\n'
+  case "${DEEPL_KEY%:fx}" in *[^0123456789abcdefABCDEF-]*|*-*-*-*-*-*) DEEPL_KEY= ;; esac
+  case "${DEEPL_KEY%:fx}" in ????????-????-????-????-????????????) ;; *) DEEPL_KEY= ;; esac
+done
+trap - TSTP
+case "$DEEPL_KEY" in *:fx) DEEPL_FILE=free.curl ;; ?*) DEEPL_FILE=pro.curl ;; esac
+[ -n "$DEEPL_FILE" ] && command rm -f ~/.config/brane-deepl/"$DEEPL_FILE" && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
 printf 'DeepL key file: %s\n' "${DEEPL_FILE:-none; this key was not saved}"
 )
 ```
 
-Paste the whole block and press Return. When it asks for the key, paste the
-key and press Return; nothing is shown. Never paste the key before the block
-asks for it. The parentheses make the shell read the whole block before it
-runs any of it, so `read -rs` waits for your key even in a shell that runs
-pasted lines one at a time, such as macOS's bash 3.2. Without them, `read`
-would take the next pasted line as the key, and the key you paste afterwards
-would run as a command, shown on the screen and kept in the shell history.
-They also run the block in a subshell, so the key and `umask 077` end with it,
-even if you press Control-C at the prompt. In its first line, `set +x +a`
-keeps a shell that traces its commands from showing the key and one that
-exports every variable from handing it to `rm` and `chmod`, and `unset` drops
-any variable of the same names, for this block only. The loop around
-`read -rs` asks again after an empty line: zsh, the default shell on macOS,
-waits for Return after a paste, while bash 3.2 may already be running the
-block, so that Return does no harm. `umask 077` makes the new file readable
-only by you. `read -rs` keeps the key off the screen and out of the shell
-history. The `case` line picks the file from the key itself: a key ending in
-`:fx` goes to `free.curl` and any other key of the letters A to Z and a to z,
-digits and hyphens to `pro.curl`, and nothing is written for an empty key, a
-key with any other character, or another suffix such as the `:adm` of DeepL's
-admin keys. The letters are spelled out one by one because macOS's bash lets a
-range such as `A-Z` match accented letters too. This is what keeps a free key
-away from the paid host and a paid key away from the free host. `printf` is
-built into the shell (zsh and bash), so the key is in no program's command
-line. The file holds exactly one line,
-`header = "Authorization: DeepL-Auth-Key ..."`, which curl reads with `-K`.
-`rm -f` first removes an old key file, or a symbolic link in its place, so
-that the new file is a regular file that `umask 077` creates readable only by
-you; `>|` writes it even when your shell's `noclobber` option is set; and if
-removing it, writing it or `chmod 600` fails, `DEEPL_FILE=` clears the name.
-The last `printf` names the file written, which goes into your setup message
-(step 6), or says that no key was saved. The lines hold no `!`, which zsh, the
-default shell on macOS, reads as a history reference in an interactive
-terminal. Never put the key anywhere else: not into an environment variable
-for Branespace (such as `DEEPL_AUTH_KEY`), a URL, a command line, a prompt or
-a conversation. To replace the key later, run the same lines again.
+The block is for bash or zsh: in ksh93, for one, `read -s` does not hide the
+key: the terminal shows it, and it is saved to the shell history, so in
+another shell start bash or zsh first. Paste the whole block and press Return.
+When it asks for the key, paste the key and press Return; nothing is shown.
+Never paste the key before the block asks for it. Control-Z does nothing at
+the prompt; Control-C cancels the block, and nothing is saved. The parentheses
+make the shell read the whole block before it runs any of it, so `read -rs`
+waits for your key even in a shell that runs pasted lines one at a time, such
+as macOS's bash 3.2. Without them, `read` would take the next pasted line as
+the key, and the key you paste afterwards would run as a command, shown on the
+screen and kept in the shell history. They also run the block in a subshell,
+so the key and `umask 077` end with it, even if you press Control-C at the
+prompt. In its first line, `set +x +a` keeps a shell that traces its commands
+from showing the key and one that exports every variable from handing it to
+`rm` and `chmod`, and `unset` drops any variable of the same names, for this
+block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, acts in the block
+only: it turns off job control in the block, makes Control-Z do nothing while
+the block waits (stopped there and resumed with `fg`, the block would keep
+waiting while your terminal showed what you paste, your key included), drops a
+DEBUG trap that the block inherited, and turns off core files for the block
+and the commands it runs. Without it, in zsh with its `POSIX_JOBS` option set,
+the block would show its prompt and end at once, saving nothing, because
+`read` fails there; in bash 5.1 and 5.2 with a DEBUG trap and its `set -T` or
+`extdebug` option, that trap would hand the terminal back to your shell after
+the block's `mkdir` and `chmod`, and the block would show its prompt but stop
+in `read -rs`. Either way, a key you paste then would go to your shell, shown
+on the screen and kept in the shell history. And if your shell has core files
+turned on, such as with `ulimit -c unlimited`, Control-\ while the block runs
+would end it and could leave a core file, in the current folder or wherever
+the system keeps them: a copy of the block's memory, your key included once it
+is read. The loop around `read -rs` asks again after an empty line: zsh, the
+default shell on macOS, waits for Return after a paste, while bash 3.2 may
+already be running the block, so that Return does no harm. The two `case`
+lines in the loop take only DeepL's key shape, 32 hexadecimal digits in groups
+of 8, 4, 4, 4 and 12 joined by hyphens, alone or followed by `:fx`, and the
+loop asks again after anything else: a key with any other character, another
+suffix such as the `:adm` of DeepL's admin keys, a `fg` typed out of habit, or
+the lines of the block pasted a second time, so none of them runs in your
+shell. The first `case` line refuses any other character and more than four
+hyphens, and the second any other length or grouping. The digits and letters
+are spelled out one by one because macOS's bash lets a range such as `A-Z`
+match accented letters too. Control-D ends the loop and drops what you pasted,
+so nothing is saved and an old key file stays as it was. When bash's `TMOUT`,
+which some servers set, ends the wait for the key, the loop ends the same way,
+and the block says that this key was not saved: paste the block again before
+the key, which would otherwise go to your shell, shown and kept in its
+history. If bash's `TMOUT` ended the wait after you had pasted the key but
+before you pressed Return, the key is now on your shell's command line, shown:
+press Control-C, not Return, to drop it (Control-U would keep it in the
+shell's kill ring, from which Control-Y brings it back), then paste the block
+again. `trap - TSTP`, right after the loop, gives Control-Z back once the key
+is read: it then stops the block, and `fg` resumes it. zsh runs `rm` and
+`chmod` with Control-Z at its default, so with Control-Z still ignored in the
+block, Control-Z would stop either of them and leave the block waiting for it
+until Control-C. Apart from that, in zsh 5.9 the block now and then does not
+come back after that `fg`, a fault in zsh itself: Control-C ends it then. By
+then the block has removed the key file it was replacing, if any, and may or
+may not have written the new one, so run the block again. `umask 077` makes
+the new file readable only by you. `read -rs` keeps the key off the screen and
+out of the shell history. The `case` line after the loop picks the file from
+the key itself: a key ending in `:fx` goes to `free.curl` and any other key to
+`pro.curl`. This is what keeps a free key away from the paid host and a paid
+key away from the free host. `DEEPL_KEY= DEEPL_FILE=`, before the loop, starts
+both names empty, so the lines after the loop also work in a shell with
+`set -u`, which stops at a name that was never set: without `DEEPL_FILE=`
+there, a block that read no key would stop with an error before its last line,
+and your shell, if it also has `set -e`, would exit. `printf` is built into
+the shell (zsh and bash), so the key is in no program's command line. The file
+holds exactly one line, `header = "Authorization: DeepL-Auth-Key ..."`, which
+curl reads with `-K`. `command rm -f` first removes an old key file, or a
+symbolic link in its place, so that the new file is a regular file that
+`umask 077` creates readable only by you; `>|` writes it even when your
+shell's `noclobber` option is set; and if removing it, writing it or
+`chmod 600` fails, `DEEPL_FILE=` clears the name. `command` runs the `rm`
+program itself, not an alias or function of the same name that your shell may
+have, such as one that moves files to a trash folder, which would keep the old
+key file there. The last `printf` names the file written, which goes into your
+setup message (step 6), or says that no key was saved. The lines hold no `!`,
+which zsh, the default shell on macOS, reads as a history reference in an
+interactive terminal. Never put the key anywhere else: not into an environment
+variable for Branespace (such as `DEEPL_AUTH_KEY`), a URL, a command line, a
+prompt or a conversation. To replace the key later, run the same lines again.
 
 ### 5. Check it
 
