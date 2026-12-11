@@ -99,7 +99,7 @@ class DisclosureTests(unittest.TestCase):
             r"approval codes? included",
             r"anyone who can message the bot",
             r"availability to yourself",
-            r"have not run on Linux or on Windows",
+            r"plugin itself has not run on Linux or on Windows",
             # Listening that stops while it starts: no new request a quarter second later.
             r"within \d+ seconds, the plugin notices within a quarter of a second and starts "
             r"no new request after that",

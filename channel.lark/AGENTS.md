@@ -83,8 +83,9 @@ and does not depend on the operating system. Only the setup buttons do:
 channel.mattermost's (SHA-256 28aa7e87... and 48fbe908...), and their tests
 (`tests/support.py`, `test_environment.py`, `test_native_open.py`,
 `test_native_process.py`, `test_native_process_windows.py`) are its copies with
-the package renamed and the console address as the opened URL. The suite runs on
-macOS; Linux and Windows have not been run.
+the package renamed and the console address as the opened URL. The suite has run
+on macOS (bash 3.2, zsh 5.9) and an offline Linux container (bash 5.2, no zsh);
+Windows has not been run.
 
 ## Changes from the Mattermost template, with evidence
 
@@ -206,6 +207,337 @@ at 2bff3fbf434a9b6514fc882f7e4bc36ade355bcf (`lark_oapi/ws/`), read as text.
   ICANON on and ECHO off (or Control-D is pressed instead), Control-C is pressed
   while the stand-in waits in a third test, and the screen, HISTFILE, the
   stand-in's arguments and input and the shell's exit status are checked.
+- Secret block, 2026-12-10 (from that day's review of the pasted setup blocks
+  in the skills and integrations): it opens with two more lines, and the README
+  explains them. `set +x +a; unset LARK_APP_SECRET`: with `xtrace` on, the
+  loop's test, the `[ -n ... ]` guard and the `printf` line were traced with
+  the secret, and with `allexport` on, or with the name already exported (as
+  the `env:` reference asks), `branespace` received the secret in its
+  environment (bash 3.2 and zsh 5.9). `set +m; trap '' TSTP; trap - DEBUG`:
+  Control-Z at the hidden prompt stopped the subshell, and after `fg` it went
+  on waiting in `read -rs` with the terminal echoing again, so a secret pasted
+  then showed on the screen (measured on a pty with a fake secret in macOS's
+  bash 3.2, zsh 5.9 with and without bracketed paste, and bash 5.2 in a Linux
+  container). The trap alone fails in zsh with `POSIX_JOBS` (which `emulate sh`
+  also sets): job control stays on in the subshell, and zsh refuses the trap
+  ("can't trap SIGTSTP in interactive shells") and ends the block there, before
+  the prompt appears, so a secret pasted next goes to the shell, on screen and
+  into the history; hence `set +m` first. Without the whole line, `POSIX_JOBS`
+  did no harm here and Control-Z did not stop the block: this block runs no
+  outside command before the read, unlike the skills' blocks, where `read`
+  fails once `mkdir` has run. `trap - DEBUG` drops a DEBUG trap that the
+  subshell inherits with bash's `set -T` or `extdebug`. In bash 5.1 and 5.2
+  (not 3.2 or 4.4) such a trap hands the terminal back to the user's shell
+  after a block's second outside command: the prompt still appears, but the
+  block is stopped in `read -rs`, and a secret pasted then goes to the shell as
+  a command, on screen (measured here in bash 5.2.15 with two `/usr/bin/true`
+  added before the prompt; the review measured 5.1.8, 5.2.15 and 5.2.26
+  affected, 4.4.20 not, and one outside command harmless; the skills' blocks
+  run `mkdir` and `chmod` there). This block runs none, and without the drop it
+  still asked and passed the secret on in bash 5.2 and 3.2, so here
+  `trap - DEBUG` is a safeguard, kept so that the line is the same in every
+  pasted block and a command added before the prompt later stays safe. As
+  removing it changes nothing on a pty, its pin is
+  `test_the_secret_block_prompts_and_reads_hidden_in_a_subshell`, which fixes
+  the block's first lines. `test_setup_block.py` now starts the shell with
+  SIGINT and SIGTSTP at their defaults and unblocked (bash 3.2 and 5.2 hand a
+  blocked SIGTSTP on, and Control-Z then never stops the block), turns
+  bracketed paste off in its bash variant (bash 5.1 and later have it on; 3.2
+  has none), pastes the block also in bash with each DEBUG trap and in zsh with
+  `POSIX_JOBS`, once pressing Control-Z at the prompt and then typing `fg` and
+  Return (refused since the next entry), and checks that neither "Stopped" nor
+  "suspended" shows, the secret never shows and the stand-in gets it; another
+  test runs the block under `set -x -a` with the name exported. Known limits,
+  measured on this block with a fake secret: Control-Y (macOS's delayed
+  suspend) at the prompt still ends the block (bash 3.2 and zsh 5.9), and so
+  does bash's `TMOUT` when it expires (bash 3.2 and 5.2); nothing is sent, but
+  a secret pasted after that goes to the shell, on screen and into the history.
+  And in macOS's bash 3.2, once the user's shell has run any `trap` naming TSTP
+  (even `trap - TSTP`), the block's `trap '' TSTP` has no effect: Control-Z at
+  the prompt stops the block, and after `fg` the secret shows on the screen as
+  it is pasted, though it is still sent once (found by the review, which found
+  no `trap` form that overrides it in 3.2; measured here after `trap - TSTP`;
+  bash 5.2 is not affected). A second paste of the block before the next entry
+  ran such a `trap` in the user's shell; the next entry removes that trigger.
+- Secret block, second review, 2026-12-10: the loop takes only a well-formed
+  secret, and Control-Z works again once the loop ends. With `trap '' TSTP`
+  still in force while `branespace connections onboard` ran, Control-Z there did
+  nothing in bash and left zsh's subshell running at full processor use with its
+  child a zombie (measured on channel.zulip's same-shaped block; here the tests
+  that press Control-Z while the stand-in pauses fail without the line).
+  `trap - TSTP` now follows the loop: Control-Z there suspends the block, `fg`
+  resumes it, and the stand-in gets the secret once. The loop also took any line
+  as the secret. `fg`, typed after a Control-Z that did nothing at the prompt,
+  went to `branespace` as the secret, and the secret pasted next went to the
+  shell; the block pasted again at the prompt gave `read` its `(` line, and its
+  other lines then ran in the user's own shell, `set +m` and the traps included.
+  Inside the loop the block now empties anything `routing.require_app_secret`
+  refuses, anything but 16 to 128 ASCII letters, digits, `-` or `_`, so the loop
+  asks again (with one exception, found by the third review: in bash with
+  `shopt -s nocasematch` in a UTF-8 locale, the Kelvin sign U+212A and U+0130
+  fold into the listed letters and pass; see the next entry): `fg` and each line
+  of a second paste are refused, the user's shell keeps its job control, traps,
+  `xtrace`, `allexport` and own value of the name, and the secret pasted next is
+  the one sent. The characters are listed one by one rather than as ranges: in
+  en_US.UTF-8, macOS's bash 3.2 let an accented e (U+00E9), a full-width A
+  (U+FF21) and a sharp s (U+00DF) through `[^A-Za-z0-9]` (zsh 5.9, and bash 5.2
+  in C.UTF-8, refused them). The bracket expression starts with `^` because zsh
+  reads `!` as a history reference, and ends with `-` so that it is not a range.
+  `read -rs LARK_APP_SECRET || { LARK_APP_SECRET=; break; }` empties what `read`
+  returns at the end of input: with `|| break` alone, a secret pasted and ended
+  with Control-D instead of Return (once in zsh; twice in bash, whose first
+  Control-D only hands the line to `read`) went to `branespace`. The README now
+  says at the step that Control-Z does nothing at the prompt and Control-C
+  cancels, says that Control-D sends nothing even after a pasted secret, and
+  explains the check and `trap - TSTP`. `test_setup_block.py` now types `fg` and
+  Return after Control-Z at the prompt and expects the prompt again; pastes the
+  block a second time at the prompt in every variant and compares the shell's
+  `$-`, traps and value of the name before and after; ends at the prompt with
+  Control-D, also after a pasted secret, or with Control-C, and expects no call;
+  presses Control-Z while the stand-in, which then `exec`s Python and pauses for
+  2 seconds, runs, expects "Stopped" or "suspended", types `fg` and expects one
+  call with the secret; and, without a terminal, feeds wrong secrets, the
+  block's own lines and a secret ending in U+00E9 under en_US.UTF-8, expecting
+  one prompt per line and only the secret sent, and a secret without a final
+  line break, expecting nothing. It writes each paste in pieces of at most 256
+  bytes and reads the screen in between (the block is 905 bytes, near the 1,024
+  a macOS pty queues as input), adds a bash variant with bracketed paste on
+  where bash 4.4 or later runs, and, when a step never comes, kills the
+  terminal's foreground process group before the shell, so that no busy zsh
+  subshell is left behind.
+- Secret block, third review, 2026-12-10: the block turns core dumps off and
+  says when it made no connection, the README names a race in zsh after `fg`,
+  and the second-paste test no longer depends on where the pieces of a paste
+  fall. `ulimit -c 0` now ends the block's second line, so neither the subshell
+  nor the programs it starts dump core: with `ulimit -c unlimited` in the user's
+  shell, Control-\ while `branespace connections onboard` ran ended the
+  subshell, which holds the secret, with a `core` file in the current folder
+  that contained the secret (found by the review in the offline Linux container,
+  whose kernel writes core files to the current folder under its default pattern
+  `core`; without the command,
+  `test_control_backslash_while_the_connection_is_created_leaves_no_core_file`
+  fails there; not measured on macOS, which writes core files to /cores when it
+  writes any). After `trap - TSTP`, `[ -n "$LARK_APP_SECRET" ] || printf '\nNo
+  connection was made.\n'` says when the loop ended without a secret. At the end
+  of the input (Control-D, also after a pasted secret), when bash's `TMOUT`
+  ended the wait (`readonly TMOUT=900` is common on hardened servers) and after
+  Control-Y, the block had ended without a word, and a secret pasted after that
+  went to the shell, shown and kept in its history. That stays a known limit, as
+  the words only say that the block has ended; after Control-Y they come too
+  late, because macOS acts on Control-Y only when `read` takes the line, so the
+  secret pasted on that line goes to the shell as the words appear (measured on
+  channel.zulip's same-shaped block in bash 3.2 and zsh 5.9). In zsh 5.9, `fg`
+  after Control-Z while `branespace` runs now and then does not bring the prompt
+  back: `fg` continues the subshell and its stopped child with one signal to
+  their group, and a subshell that handles that before its child takes the child
+  for stopped and spins at full processor use without reaping it, until
+  Control-C (zsh's race, with or without the block's traps; the sibling session
+  for skill.todoist confirmed it in 600 runs). On channel.zulip's same-shaped
+  block, resuming the subshell alone before `fg` reproduced it 3 times out of 3:
+  the stand-in finished, printed its output and got the key once, the subshell
+  ran at 99% with its child a zombie, and Control-C ended it, brought the prompt
+  back and left the shell's own value of the name unset. The README now says so,
+  and to check with `branespace connections list --home "$BRANESPACE_DEV_HOME"`
+  before pasting the block again; this is apart from the previous entry's hang,
+  which `trap '' TSTP` left in force caused every time. The README also no
+  longer says that the check takes only what the plugin accepts: under bash's
+  `shopt -s nocasematch` in a UTF-8 locale, U+212A and U+0130 fold into the
+  listed letters and pass the check (measured in bash 3.2 under en_US.UTF-8 and
+  bash 5.2 under C.UTF-8; zsh refused them), and `routing.require_app_secret`
+  refuses such a secret before anything is sent to Lark or Feishu. The
+  second-paste test counted the prompts on a screen where the terminal also
+  echoed the part of the second paste that arrived while the block was between
+  two reads, so where the 256-byte pieces fell decided the count: the review's
+  whitespace-only edit, 14 bytes fewer before offset 512, put a real prompt
+  right before an echoed `'` and failed 4 of 6 variants. The helper now sends
+  each piece of a second paste only once the block asks again, so that nothing
+  of it is echoed and each line shows the prompt once; the test passes on that
+  edit. Keeping only the pattern's lookbehind, `(?<!')`, would not do either: an
+  echoed piece that ends with one of the block's many `'` right before a real
+  prompt would hide that prompt the same way (reasoned, not measured).
+  `test_setup_block.py` now also makes the stand-in that pauses ignore Control-Z
+  and wait until `fg` resumes the job (at most 10 seconds), as skill.todoist's
+  `_waiting_stand_in` does, so that only the block's shell stops, the race
+  cannot occur, and without `trap - TSTP` nothing stops; where
+  /proc/sys/kernel/core_pattern is `core`, allows core dumps in the shell, goes
+  to a new folder, has `sh` quit there with SIGQUIT and sets its `core` aside as
+  `sh.core`, which shows that a core file can be written there, then presses
+  Control-\ while the stand-in pauses and expects no other file in that folder,
+  no "core dumped" on the screen and no file in the home folder that holds the
+  secret but the stand-in's record of what it read; lets bash's `TMOUT` (3
+  seconds) end the wait and expects the words once and no call; expects them
+  after Control-D and not after Control-C; pins the new line; and adds a secret
+  with an arrow key's `ESC [ D` to the wrong values. Without `ulimit -c 0`, the
+  block's shell and the stand-in both dumped core in that folder at once, and
+  the kernel, which removes `core` and creates it anew exclusively, at times let
+  one of the two dumps fail: in the first container run of the test with the
+  control's `core` left in place, as the review's fix, taken from a sibling
+  plugin of this batch, has it, bash with `extdebug` passed, as the screen did
+  not say "core dumped" and no file held the secret (channel.zulip's copy passed
+  the same way with `set -T`, where bash said "Quit" alone and a probe found the
+  `core` left was the stand-in's, which never holds the secret), and a sibling
+  plugin's builder saw that version pass without `ulimit -c 0` in 3 of 12
+  container runs (its first such test passed for another reason: its folder held
+  a folder named `core`, which the kernel does not replace). So the stand-in now
+  never dumps core (the fake starts with `ulimit -c 0`, for itself and what it
+  runs, not for the block's shell), and the test also requires the folder to
+  hold no `core` at all, whatever the screen says. Without `ulimit -c 0` the
+  test fails in all four bash variants in 5 container runs out of 5 (20 of 20,
+  each on "core dumped"); with it, it passes 20 of 20. A test now also keeps the
+  block at most 1,024 bytes with its final line break (it is 984): without
+  bracketed paste, bash 3.2 on macOS at times garbled a pasted block past its
+  1,024th byte (this batch's review: padded blocks of up to 1,040 bytes were
+  never garbled in 96 runs, but 3 of 36 were at 1,064 bytes and 15 of 36 at
+  1,200); should the block grow past it, shorten wording, never a protective
+  line. When a step never comes, the helper ends the terminal's foreground group
+  only if it is neither 0 nor 1 nor the runner's own, so a closed terminal, for
+  which `tcgetpgrp` returns 0, never takes the runner down.
+- Secret block, fourth review, 2026-12-10 (from that day's third review and a
+  sibling session's review): the line that says no connection was made comes
+  last, the README says that the block is for bash and zsh and what to do after
+  `TMOUT` with a secret pasted and after `bg`, and the tests count the words
+  only where the block printed them. Where the change in the bullet above put
+  it, after `trap - TSTP` and before the onboarding line, that line left a block
+  that sent nothing with the status of the failed
+  `[ -n "$LARK_APP_SECRET" ] && ...` list, 1, so a user's shell with `set -e`
+  closed as the block ended (on a pty in bash 3.2 and zsh 5.9 with bracketed
+  paste, after Control-D at the question, the shell exited with status 1). Now
+  last in the block, right before its closing parenthesis, it ends a block that
+  sent nothing with status 0, and the prompt came back. The block keeps its 984
+  bytes. When `branespace` itself fails, a shell with `set -e` still closes, as
+  after any failing command, since the block then ends with `branespace`'s
+  status (measured the same way with a stand-in that exits with 1); that stays a
+  known limit. Without `set -e`, the block now ends with status 0 even then, as
+  the last line's test succeeds, where it used to end with `branespace`'s
+  status; `branespace`'s own output still says what happened (without a
+  terminal, with a stand-in that exits with 3: status 0 in bash 3.2 and zsh 5.9,
+  3 with `-e`). An `if [ -n ... ]; then ... else printf ...; fi` in place of the
+  two `[ -n ... ]` lines would keep that status too and is 14 to 16 bytes
+  shorter (without a terminal: 0 without a key, 3 when the stand-in exits with
+  3, with or without `-e`), but changes the guard's form, so it is left for the
+  owner to choose.
+  `test_without_a_secret_the_block_ends_with_status_0_under_set_eu` runs each
+  ending without Return under `-eu`, without the BRANESPACE_ variables, and
+  expects status 0 and nothing on standard error, and the pin expects the line
+  last; with the line put back before the onboarding line, every run of that
+  test failed on status 1 (6 on macOS, in bash 3.2 and zsh 5.9; 3 in the
+  container, in bash 5.2), and so did the pin. When bash's `TMOUT` ends the wait
+  and the secret is pasted after that, it lands on the shell's command line, not
+  yet run: the README now says to press Control-U to erase it, without Return,
+  then paste the block again. The review measured that in bash 3.2 and 5.2; its
+  probe, run here on the final block, found the secret neither in the history
+  nor on the screen after Control-U, and the block pasted again sent it once, in
+  bash 3.2 on macOS and in bash 5.2 with and without bracketed paste in the
+  container. That the secret reaches the command line at all stays a known limit
+  (third review). The README also says to use bash or zsh only: in ksh93,
+  `read -s` saves the line to the history, and the terminal, or the shell's line
+  editor, shows it as it is typed (macOS's /bin/ksh, 93u+ 2012-08-01: on a pty,
+  the secret showed as pasted and reached the history file in 2 runs out of 2
+  with emacs editing on and in 1 run without a line editor, and was sent); a
+  test pins the sentence. In dash, which has no `read -s`, `read -rs` failed,
+  and the block said that no connection was made and sent nothing. The pty tests
+  that expect the words, or their absence, now count them only as a line of
+  their own after the block's first question (`said_nothing_was_made`), as the
+  pasted block shows them too, inside its `printf`, so that a plain search, as
+  in a sibling plugin's Control-D check, could never fail. With the line's
+  `printf` replaced by `:`, which keeps the words in the pasted block, a plain
+  search of the screen still found them after Control-D in bash 3.2 and in zsh
+  5.9 with and without bracketed paste, where the helper found none; the earlier
+  check, bounded by line breaks, had not matched the pasted block either. In
+  mutation runs on macOS and in the container, dropping the line, or keeping it
+  with `:` for `printf`, failed every run of the Control-D test that pressed
+  Control-D (bash and, on macOS, zsh with bracketed paste, with and without a
+  secret pasted), the TMOUT test (bash 3.2; bash 5.2 with and without bracketed
+  paste), the loop test's two endings without Return, every run of the `-eu`
+  test, and the pin. The stand-in now first records the core-dump limit it
+  inherited (`ulimit -c`, the soft one), and
+  `test_programs_the_block_starts_inherit_no_core_dumps`, after the third
+  review's prototype, follows the steps in every variant after
+  `ulimit -c unlimited` in the user's shell, which the shell records, and
+  expects the stand-in to find `0`: unlike the Control-\ test, it runs on any
+  system. Without `ulimit -c 0`, or with `trap 'exit 1' QUIT` in its place,
+  which spares only the block's own shell, it failed in every variant, the
+  stand-in finding `unlimited`: the six on macOS and the four bash variants in
+  the container. There the Control-\ test failed too without `ulimit -c 0` (on
+  "core dumped") but passed with the QUIT trap, as the block's shell then quits
+  without a core dump and the stand-in dumps none. The offline Linux container,
+  here and in the bullet above, runs on Docker Desktop, whose Linux virtual
+  machine sets /proc/sys/kernel/core_pattern to `core`, the kernel's default, so
+  that core files go to the current folder; the Control-\ test runs only where
+  the pattern is `core` and core_uses_pid is 0. In zsh, `ulimit -c 0` lowers
+  only the soft limit, where bash and sh lower the hard one too: after
+  `ulimit -c unlimited; ulimit -c 0`, zsh 5.9 reported a hard limit of
+  `unlimited`, and `sh -c 'ulimit -c unlimited'` run from it raised its own
+  limit again, which bash 3.2 refused. The block stays as it is, as Core's
+  `branespace` raises no core limit: Core's `branespace` package has no
+  `RLIMIT_CORE`, `setrlimit` or `prlimit` (searched at 7005fb0c1, 2026-12-10),
+  so it keeps the 0 it inherits. The README's race paragraph now also says that
+  after `bg` instead of `fg` the prompt comes back, but `jobs` may still show
+  the block running once `branespace` has finished, and that `kill %1` ends it:
+  in zsh 5.9 on macOS, resuming the subshell alone before `bg`, the race's
+  order, left it at 98 to 100% with its child a zombie once the stand-in had
+  finished and got the secret once; `jobs` showed it as running, and `kill %1`
+  ended it and left nothing of its process group, 3 times out of 3 (and 3 of 3
+  with channel.zulip's block); in the usual order nothing was left and `jobs`
+  showed nothing. `trap - DEBUG` stays pinned only: in bash 3.2, a DEBUG trap
+  passed on with `set -T` never saw the secret through `$_`, even with
+  `trap - DEBUG` taken out. On a pty, a trap that appended `$_` to a file wrote
+  28 entries with a secret and 24 after Control-D, none with the secret, in 2
+  runs each, and no file in the home folder held the secret but the stand-in's
+  record of what it read; without a terminal, bash 3.2 and 5.2 showed the same.
+  `$_` is the previous command's last argument: in these runs an option such as
+  `+m`, a name, the question, `\n`, `0`, `TSTP`, `break`, `]` or the user's own
+  trap's `DEBUG`, never the secret; the one command whose last argument is the
+  secret, the `printf` before `|`, runs in a child that ends right after it. So
+  no test of it was added.
+- Secret block, fifth review, 2026-12-11 (from the fourth review of 2026-12-10
+  and a sibling session's review): after bash's `TMOUT` with the secret pasted
+  before Return, the README says to press Control-C, not Control-U, and the two
+  core-dump tests run only where the hard core-dump limit is unlimited.
+  Control-U, which the bullet above advised, erases the line into readline's
+  kill ring, from which Control-Y brings the secret back, even prompts later,
+  and Return then runs it into the history, as the fourth review found in bash
+  3.2 and 5.2; Control-C drops the line and leaves the kill ring as it was. The
+  README's sentence now covers only the `TMOUT` case and a secret pasted before
+  Return, which alone is left on the command line (after Control-D the secret
+  was read and discarded, and the prompt is empty), and says that the secret is
+  shown there, to press Control-C, not Return, to drop it, then to paste the
+  block again, and why not Control-U; a test pins the sentence. The review's
+  probes, one of them copied to try Control-C too, run here on the final block
+  in bash 3.2 on macOS and in bash 5.2 with and without bracketed paste in the
+  container, showed the secret on the command line once `TMOUT` had ended the
+  wait; after Control-U, Control-Y brought it back, and Return then ran it as a
+  command (`command not found`) and kept it in the history; after Control-C,
+  Control-Y brought nothing back, and the history held no secret. With the block
+  pasted again after Control-C, the secret pasted at its question and Return,
+  the connection was made once, and Control-Y at a later prompt brought nothing
+  back, where after Control-U it brought the first secret back (bash 3.2 on
+  macOS, bash 5.2 with bracketed paste in the container). That the secret
+  reaches the command line at all, shown, stays a known limit (third review), as
+  does the kill ring for a user who erases it with Control-U anyway.
+  `test_programs_the_block_starts_inherit_no_core_dumps` and
+  `test_control_backslash_while_the_connection_is_created_leaves_no_core_file`
+  now run only where
+  `resource.getrlimit(resource.RLIMIT_CORE)[1] == resource.RLIM_INFINITY`: under
+  a lower hard limit, such as the `* hard core 0` of CIS-hardened hosts, the
+  user's shell cannot allow core dumps, and both failed on the unchanged block,
+  since its `ulimit -c unlimited` failed: with the runner's hard limit at 0 (the
+  fourth review's hardlimit.sh), the inherit test in all six variants on macOS;
+  in the container started with `--ulimit core=0:0`, both tests in the four bash
+  variants, the Control-\ test because its control left no `sh.core`. Both are
+  now skipped there. Where the hard limit is unlimited, as on macOS and in the
+  container by default, both still run: without `ulimit -c 0` in the block, the
+  inherit test still failed in every variant (six on macOS, four in the
+  container), and the Control-\ test in the container's four bash variants. So
+  the inherit test, which the bullet above said runs on any system, needs that
+  hard limit, though no particular core_pattern. As the sibling session's review
+  asked, the README's account of the block without `set +m` was checked again in
+  zsh 5.9 with `POSIX_JOBS`, with and without bracketed paste: `trap '' TSTP`
+  was refused ("can't trap SIGTSTP in interactive shells") and the block ended
+  before its question, sending nothing, where the block as it is asked; the
+  README stays as it is. The test file's comment on the block's pinned lines now
+  puts the onboarding call before the words that no connection was made, as the
+  block does.
 
 ## Scope choices (proposed 2026-12-06, awaiting owner confirmation)
 

@@ -166,19 +166,33 @@ For a checkout, the block below also creates the connection from bash or zsh
 standard input, so the secret never appears in a command line. The plugin
 accepts an App Secret of 16 to 128 letters, digits, `-` and `_`, which needs no
 JSON escaping; one with other characters is refused. Replace `APP_ID` with the
-App ID and `lark` with `feishu` if that is your platform. Paste the whole block
-and press Return. When it asks for the App Secret, paste the secret and press
-Return; nothing is shown. Never paste the secret before the block asks for it.
+App ID and `lark` with `feishu` if that is your platform. Use bash or zsh only:
+in ksh93, `read -s` saves what it reads to the shell's history, and the secret
+shows as you paste it. Paste the whole block and press Return. When it asks for
+the App Secret, paste the secret and press Return; nothing is shown. Never
+paste the secret before the block asks for it. At the prompt, Control-Z does
+nothing and Control-C cancels.
 
 ```sh
 (
-LARK_APP_SECRET=; while [ -z "$LARK_APP_SECRET" ]; do printf 'App Secret (hidden), then Return: '; read -rs LARK_APP_SECRET || break; printf '\n'; done
+set +x +a; unset LARK_APP_SECRET
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
+LARK_APP_SECRET=
+while [ -z "$LARK_APP_SECRET" ]; do
+  printf 'App Secret (hidden), then Return: '
+  read -rs LARK_APP_SECRET || { LARK_APP_SECRET=; break; }
+  printf '\n'
+  case $LARK_APP_SECRET in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]*) LARK_APP_SECRET= ;; esac
+  [ ${#LARK_APP_SECRET} -ge 16 ] && [ ${#LARK_APP_SECRET} -le 128 ] || LARK_APP_SECRET=
+done
+trap - TSTP
 [ -n "$LARK_APP_SECRET" ] && printf '{"app_secret":"%s"}' "$LARK_APP_SECRET" | branespace connections onboard \
   --home "$BRANESPACE_DEV_HOME" \
   --plugin-source-root "$BRANESPACE_CORE/plugins" --plugin-source-root "$BRANESPACE_PLUGINS" \
   --connection-type-id ai.branespace.channel.lark.connection.app \
   --display-name "Lark" --set-default --secret-values-json-stdin \
   --settings-json '{"app_id":"APP_ID","platform":"lark"}'
+[ -n "$LARK_APP_SECRET" ] || printf '\nNo connection was made.\n'
 )
 ```
 
@@ -193,7 +207,57 @@ history. `printf` is built into bash and zsh, so the secret is in no program's
 command line. The parentheses also run the block in a subshell, so the secret
 is gone from the shell when the block ends, even if you press Control-C while
 the connection is being created. Pressing Control-D at the prompt ends the
-block without creating the connection.
+block without creating the connection, also after a secret pasted without
+Return (twice in bash).
+
+Inside the parentheses, the first two lines act in the block only.
+`set +x +a; unset LARK_APP_SECRET` keeps a shell that traces its commands from
+showing the secret and one that exports every variable from handing it to
+`branespace`, and drops any variable of the same name, such as one exported for
+the `env:` reference below. `set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`
+turns off job control in the block, so that zsh accepts the trap even with its
+`POSIX_JOBS` option set (zsh would otherwise refuse the trap and end the block
+before the prompt appears); makes Control-Z do nothing while the block waits
+(stopped there and resumed with `fg`, the block would keep waiting while the
+terminal showed the secret as you paste it); and drops a DEBUG trap that the
+block inherited, as bash's `set -T` or `extdebug` passes one on. In bash 5.1
+and 5.2, such a trap gives the terminal back to your shell once a block has
+started two programs: the prompt still appears, but a secret pasted then goes
+to your shell. This block starts no program before it asks, so here dropping
+the trap is a safeguard. Last, `ulimit -c 0` turns off core dumps in the block
+and the programs it starts: where your shell allows them
+(`ulimit -c unlimited`), Control-\ while the connection is created would
+otherwise leave a core dump holding the secret, such as a `core` file in the
+current folder on Linux.
+
+Inside the loop, the block checks that what it reads looks like an App Secret
+the plugin accepts, 16 to 128 ASCII letters, digits, `-` or `_`, and asks again
+if it does not. So `fg`, typed because Control-Z seemed to do nothing, is not
+taken as the secret, and neither is the block pasted a second time: each of its
+lines is read as a wrong secret, and none runs in your shell. The accepted
+characters are listed one by one because macOS's bash 3.2 lets accented letters
+through a range such as `A-Z` in a UTF-8 locale. Whenever the loop ends without
+a secret, as after Control-D or when bash's `TMOUT` ends the wait, the block
+prints "No connection was made." and ends: paste the block again before the
+secret, which would otherwise go to your shell, shown and kept in its history.
+If bash's `TMOUT` ended the wait after you had pasted the secret but before you
+pressed Return, the secret is now on your shell's command line, shown: press
+Control-C, not Return, to drop it (Control-U would keep it in the shell's kill
+ring, from which Control-Y brings it back), then paste the block again.
+`trap - TSTP` after the loop gives Control-Z back while the connection is
+created, so that it suspends the block and `fg` resumes it; with the trap still
+set, bash would ignore it there and zsh would hang until Control-C.
+
+In zsh 5.9, now and then your shell's prompt does not come back after `fg`,
+because of a race in zsh between the block's shell and `branespace`, which both
+stopped. `branespace` still finishes, and its output says whether it created
+the connection; Control-C then ends the block, whose shell is left busy, and
+brings your shell's prompt back. After `bg` instead of `fg`, your prompt comes
+back, but `jobs` may still show the block running once `branespace` has
+finished: `kill %1`, with the number `jobs` shows, ends it. Before you paste
+the block again, check with
+`branespace connections list --home "$BRANESPACE_DEV_HOME"` that you would not
+create a second connection.
 
 Keep the computer running Branespace awake and online, with the Core backend
 running. Closing the module window does not stop the backend-owned listener.
@@ -253,8 +317,9 @@ computer. Only the console buttons depend on the computer running Branespace:
 without a child process. Where none is available, the page shows the console's
 address instead and setup continues.
 
-The unit tests pass on macOS. The plugin and its tests have not run on Linux or
-on Windows; the Windows branches are covered only by tests that simulate it.
+The unit tests pass on macOS and in an offline Linux container (bash 5.2, no
+zsh). The plugin itself has not run on Linux or on Windows; the Windows
+branches are covered only by tests that simulate it.
 
 Core itself, outside this plugin, stores typed secrets in the macOS Keychain, in
 an encrypted vault for your account on Windows or, on Linux, in an unlocked
@@ -429,14 +494,23 @@ ruff check --no-cache .
 
 The plugin has focused tests for identities, routes and admission, literal
 replies and their size limit, the HTTPS client and its handling of short
-answers, the protobuf frame codec against frames built by hand from the
-schema, the WebSocket client on a real socket pair, the long connection's
-pings, silence limit, split events and acknowledgements, provider contracts,
-setup guidance with the opener chosen per system, the bounded process runner
-and page opener, this README's commands run against a stand-in `branespace`
-(the secret block pasted on an emulated terminal into bash 3.2, zsh and zsh
-with bracketed paste, with and without its final line break, and ended with
-Control-D or Control-C), and the folder's
-own text hygiene. `native_process.py` and `native_open.py` are copies of a
-shared portable reference used by the other channel plugins. No test contacts
-Lark or Feishu.
+answers, the protobuf frame codec against frames built by hand from the schema,
+the WebSocket client on a real socket pair, the long connection's pings,
+silence limit, split events and acknowledgements, provider contracts, setup
+guidance with the opener chosen per system, the bounded process runner and page
+opener, this README's commands run against a stand-in `branespace` (the secret
+block pasted on an emulated terminal into bash without bracketed paste, bash
+with a DEBUG trap under `set -T` or `extdebug`, bash with bracketed paste where
+bash 4.4 or later runs, and zsh with and without bracketed paste and with
+`POSIX_JOBS`, with and without its final line break, pressing Control-Z at the
+prompt and then typing `fg`, pasting the block again at the prompt, ending
+there with Control-D or Control-C or letting bash's `TMOUT` end the wait,
+pressing Control-Z or Control-C while the connection is created, and pressing
+Control-\ then with core dumps on where Linux writes them to the current
+folder; that, with core dumps on, the programs it starts inherit none; the
+block run with tracing and exporting on, fed wrong secrets, and ended without
+Return, also under `set -eu`; and its size, kept within 1,024 bytes), and the
+folder's own text hygiene. `native_process.py` and `native_open.py` are copies
+of a shared portable reference used by the other channel plugins. No test
+contacts Lark or Feishu. The tests ran on macOS (bash 3.2, zsh 5.9) and in an
+offline Linux container (bash 5.2, no zsh).
