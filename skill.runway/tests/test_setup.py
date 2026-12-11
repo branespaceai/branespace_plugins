@@ -551,9 +551,9 @@ class UserTerminalTests(unittest.TestCase):
         # Its second line makes it ignore Control-Z, which would stop it at the prompt and, after
         # `fg`, leave the terminal echoing the key as it is pasted. `set +m` comes first: zsh with
         # POSIX_JOBS leaves job control on in the block and would refuse the trap. `trap - DEBUG`
-        # then drops an inherited DEBUG trap: under functrace or extdebug, bash runs it in the
-        # block, where bash 5.1 and 5.2 give the terminal back to the user's shell after `mkdir` and
-        # `chmod`. `ulimit -c 0` turns off core files, which would hold the key.
+        # then drops a DEBUG trap that the block inherits (see _pty_variants), under which bash 5.1
+        # and 5.2 give the terminal back to the user's shell after `mkdir` and `chmod`.
+        # `ulimit -c 0` turns off core files, which would hold the key.
         self.assertEqual(KEY_LINES[2], "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0")
         self.assertEqual(KEY_LINES[5:8], ("umask 077", KEY_CHECK_LINE, "trap - TSTP"))
         # The loop names what it waits for, says that nothing will show, and asks again after an
