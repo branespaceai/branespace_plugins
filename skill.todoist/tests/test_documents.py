@@ -304,12 +304,17 @@ class SetupStepsTests(unittest.TestCase):
                 "`CURL_HOME` does not matter",
                 "`umask 077`",
                 "`read -rs`",
-                "`case` line writes the file only when the token holds nothing but letters and "
+                "`case` in the loop keeps the token only when it holds nothing but letters and "
                 "digits and has exactly 40 characters",
                 "(that every Todoist token passes this check is not verified)",
-                "(when replacing a token, the old file stays as it was)",
+                "Control-D at the prompt leaves an old file as it was",
                 "`printf` is built into the shell",
-                "`rm -f` first removes an old file, or a symbolic link in its place",
+                "`command rm -f` first removes an old file, or a symbolic link in its place",
+                "`command` skips an alias or a function named `rm`",
+                "Control-C, not Return, to drop it (Control-U would keep it in the shell's",
+                "in ksh, `read -rs` would show the token and save it in the shell history",
+                "`bg` instead of `fg`, the block can spin in the background until",
+                "`kill` with its job number",
                 "never written through that link",
                 "`>|` writes the new file even when",
                 "`noclobber` option is set",
@@ -320,12 +325,25 @@ class SetupStepsTests(unittest.TestCase):
                 "subshell",
                 "Control-C",
                 "`set +x +a`",
-                "`set +m; trap '' TSTP; trap - DEBUG`",
+                "`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`",
                 "`POSIX_JOBS`",
                 "`functrace`",
                 "`extdebug`",
                 "Control-Z",
                 "asks again after an empty line",
+                "`fg` typed after Control-Z",
+                "a line of the block pasted a second time",
+                "At the prompt, Control-Z does nothing, and Control-C cancels",
+                "the trap has no effect once",
+                "naming TSTP, a known limit",
+                "`trap - TSTP` after the loop lets Control-Z stop the block again",
+                "`ulimit -c 0` turns off core files for the block",
+                "a race in zsh itself",
+                "If the block prints \"Nothing was saved.\", it has ended without a",
+                "a bash that sets `TMOUT`",
+                "the line after `trap - TSTP` says \"Nothing was saved.\"",
+                "Control-D on an empty line ends it",
+                "`nocasematch` option set, the check also lets through",
                 "listed one by one",
                 "`header = \"Authorization: Bearer ...\"`",
                 "`TODOIST_API_TOKEN`",
@@ -350,6 +368,9 @@ class SetupStepsTests(unittest.TestCase):
                 "Deleting the key file alone does not end the token.",
             ):
                 self.assertIn(phrase, normal, phrase)
+        # setup.md also says that the block keeps a shell with errexit open.
+        self.assertIn("the block ends with status 0, which keeps a shell with `errexit` "
+                      "on open", normalized(setup))
 
     def test_setup_is_written_for_the_user_in_the_third_person(self) -> None:
         prose = _prose(read_text(SETUP_MD))
