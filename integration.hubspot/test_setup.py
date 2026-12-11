@@ -568,6 +568,7 @@ class SecretLinesTests(unittest.TestCase):
             "in ksh, `read -rs` would show the secret and save it in the shell history",
             "`bg` instead of `fg`, the block can spin in the background until",
             "`kill` with its job number",
+            "pressed Return, the secret is now on",
             "ends with status 0, which keeps a shell with `errexit` on open",
             "the trap has no effect once",
             "naming TSTP, a known limit",
