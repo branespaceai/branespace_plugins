@@ -147,12 +147,12 @@
   hold the secret (`$_` never holds it in this block, whose `printf` runs in a
   pipeline, but the variable does once read, wherever the block inherits the
   trap and has not dropped it; with extdebug alone, bash 3.2 does not pass the
-  trap on); and the stand-in records the soft limit for core files that it
-  inherits, which must be 0 although the shell's own is one block where the
-  hard limit is unlimited (elsewhere the test skips that check: on hardened
-  hosts the hard limit is 0, and raising the soft limit fails): a stand-in
-  that turns its own core files off cannot show that the block's `ulimit -c 0`
-  reaches `branespace`.
+  trap to the block); and the stand-in records the soft limit for core files
+  that it inherits, which must be 0 although the shell's own is one block
+  where the hard limit is unlimited (elsewhere, as on hardened hosts whose
+  hard limit is 0, the test skips that check): a stand-in that turns its own
+  core files off cannot show that the block's `ulimit -c 0` reaches
+  `branespace`.
 - No typed static-bearer tools and no REST client: ADR-159 v1 excludes them.
   Salesforce's tools arrive only through its hosted MCP server and MCP Gateway.
 - A changed connection-type declaration changes `CONNECTION_TYPE_DIGEST`; the
