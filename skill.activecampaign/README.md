@@ -216,49 +216,93 @@ never paste them into a conversation.
 ```sh
 (
 set +x +a; unset AC_KEY AC_FILE
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 mkdir -p -m 700 ~/.config/brane-activecampaign
 chmod 700 ~/.config/brane-activecampaign
 umask 077
-AC_KEY=; while [ -z "$AC_KEY" ]; do printf 'ActiveCampaign API key (hidden), then Return: '; read -rs AC_KEY || break; printf '\n'; done
-case "$AC_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-]*|'') AC_FILE= ;; *) AC_FILE=activecampaign.curl ;; esac
-[ -n "$AC_FILE" ] && rm -f ~/.config/brane-activecampaign/"$AC_FILE" && printf 'header = "Api-Token: %s"\n' "$AC_KEY" >| ~/.config/brane-activecampaign/"$AC_FILE" && chmod 600 ~/.config/brane-activecampaign/"$AC_FILE" || AC_FILE=
+AC_KEY=; while [ -z "$AC_KEY" ]; do printf 'ActiveCampaign API key (hidden), then Return: '; read -rs AC_KEY || { AC_KEY=; break; }; printf '\n'; case "$AC_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-]*) AC_KEY= ;; esac; [ ${#AC_KEY} -ge 20 ] || AC_KEY=; done
+trap - TSTP
+[ -n "$AC_KEY" ] && AC_FILE=activecampaign.curl || AC_FILE=
+[ -n "$AC_FILE" ] && command rm -f ~/.config/brane-activecampaign/"$AC_FILE" && printf 'header = "Api-Token: %s"\n' "$AC_KEY" >| ~/.config/brane-activecampaign/"$AC_FILE" && chmod 600 ~/.config/brane-activecampaign/"$AC_FILE" || AC_FILE=
 printf 'ActiveCampaign key file: %s\n' "${AC_FILE:-none; this key was not saved}"
 )
 ```
 
-Paste the whole block and press Return. When it asks for the key, paste the
-key and press Return; nothing is shown. Never paste the key before the block
-asks for it. `(` and `)` make the shell read every line before it runs any of
-them, so `read -rs` waits for the key even in a shell that runs pasted lines
-one at a time, such as macOS's bash 3.2; without them, `read` would take the
-next pasted line as the key, and the key pasted afterwards would run as a
-command, shown on the screen and kept in the shell history. They also run the
-block in a subshell, so the key and `umask 077` end with it, even if you press
-Control-C at the prompt. In its first line, `set +x +a` keeps a shell that
-traces its commands from showing the key and one that exports every variable
-from handing it to `rm` and `chmod`, and `unset` drops any variable of the
-same names, for this block only. The loop around `read -rs` asks again after
-an empty line: zsh, the default shell on macOS, waits for Return after a
-paste, while bash 3.2 may already be running the block, so that Return does no
-harm. `umask 077` makes the new file readable only by you. `read -rs` keeps
-the key off the screen and out of the shell history. The `case` line accepts a
-key made only of ASCII letters, digits and hyphens and writes nothing for an
-empty key or one with any other character, such as a space or a quote that
-would break the file's line. ActiveCampaign does not document the key's
-format, so the check is only this broad; the letters are listed one by one,
-because a range such as `A-Z` can match accented letters in some shells and
-locales. `printf` is built into the shell (zsh and bash), so the key is in no
-program's command line. The file holds exactly one line,
-`header = "Api-Token: ..."`, which curl reads with `-K`. `rm -f` first removes
-an old key file, or a symbolic link in its place, so that the new file is a
-regular file that `umask 077` creates readable only by you; `>|` writes it
-even when your shell's `noclobber` option is set; and if removing it, writing
-it or `chmod 600` fails, `AC_FILE=` clears the name. The last `printf` names
-the file written or says that no key was saved. The lines hold no `!`, which
-zsh, the default shell on macOS, reads as a history reference in an
-interactive terminal. Never put the key anywhere else: not into an environment
-variable for Branespace, a URL, a command line, a prompt or a conversation. To
-replace the key later, run the same lines again.
+The block is for bash or zsh: in ksh93, `read -rs` would show the key as it is
+pasted and save it in your shell's history. Paste the whole block and press
+Return. When it asks for the key, paste the key and press Return; nothing is
+shown. Never paste the key before the block asks for it. At the prompt,
+Control-Z does nothing, and Control-C cancels the block without saving
+anything. When bash's `TMOUT`, which hardened servers often set, ends the wait
+at the prompt, the block saves nothing. If bash's `TMOUT` ended the wait after
+you had pasted the key but before you pressed Return, the key is now on your
+shell's command line, shown: press Control-C, not Return, to drop it
+(Control-U would keep it in the shell's kill ring, from which Control-Y brings
+it back), then paste the block again. `(` and `)` make the shell read every
+line before it runs any of them, so `read -rs` waits for the key even in a
+shell that runs pasted lines one at a time, such as macOS's bash 3.2; without
+them, `read` would take the next pasted line as the key, and the key pasted
+afterwards would run as a command, shown on the screen and kept in the shell
+history. They also run the block in a subshell, so the key and `umask 077` end
+with it, even if you press Control-C at the prompt. In its first line,
+`set +x +a` keeps a shell that traces its commands from showing the key and
+one that exports every variable from handing it to `rm` and `chmod`, and
+`unset` drops any variable of the same names, for this block only. Its second
+line, `set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, acts in the block
+only. `set +m` turns off job control in the block, which zsh leaves on there
+when its `POSIX_JOBS` option is set: with job control on, `read` fails, and
+zsh would refuse the trap that follows ("can't trap SIGTSTP in interactive
+shells") and end the block at once, before its prompt. `trap '' TSTP` makes
+Control-Z do nothing while the block waits (stopped there and resumed with
+`fg`, the block would keep waiting while your terminal showed what you paste).
+`trap - DEBUG` drops a DEBUG trap that the block inherited: in bash 5.1 and
+5.2 with the `set -T` or `extdebug` option, that trap would hand the terminal
+back to your shell after the block's `mkdir` and `chmod`, and the block would
+show its prompt and stop there. Had the block ended at once under
+`POSIX_JOBS`, or stopped at its prompt under such a DEBUG trap, a key you
+pasted next would go to your shell, on the screen and into its history.
+`ulimit -c 0` keeps the block from writing a core file, which would hold the
+key, if your shell allows core files and Control-\ ends the block. The loop
+around `read -rs` asks again after an empty line: zsh, the default shell on
+macOS, waits for Return after a paste, while bash 3.2 may already be running
+the block, so that Return does no harm. `umask 077` makes the new file
+readable only by you. `read -rs` keeps the key off the screen and out of the
+shell history. In the loop, `case` and the length check take a key of at least
+20 characters, each an ASCII letter, a digit or a hyphen, and the loop asks
+again for anything else. A space or a quote would break the file's line, and
+`fg`, typed if you take the block for stopped after Control-Z, or a line of
+the block pasted a second time (your clipboard usually still holds it) would
+otherwise be taken as the key: the block would end, and the key you pasted
+next, or the rest of the block, would go to your shell. Turned down, such
+lines are read hidden and never run. ActiveCampaign does not document the
+key's format or length, so the check is only this broad; the letters are
+listed one by one, because a range such as `A-Z` can match accented letters in
+some shells and locales; even so, bash with its `nocasematch` option set lets
+through a few other letters whose lowercase form is listed, such as the Kelvin
+sign. When `read` fails, as after Control-D, `AC_KEY=` clears what it read and
+the loop ends, so the block saves nothing and an old key file stays as it was;
+zsh would otherwise keep a key pasted without Return before Control-D, and the
+block would save it. `trap - TSTP` lets Control-Z stop the block again once it
+has the key: zsh lets `rm` and `chmod` stop at Control-Z while the block
+ignores it, which leaves the block spinning until Control-C; stopped instead,
+the block finishes after `fg`. Rarely, in zsh 5.9, your prompt does not come
+back after that `fg`: a race in zsh itself, with or without the block's traps.
+Control-C then ends the block, which may have removed your old key file
+without writing the new one, or written the new one without saying so; running
+the block again saves the key. `printf` is built into the shell (zsh and
+bash), so the key is in no program's command line. The file holds exactly one
+line, `header = "Api-Token: ..."`, which curl reads with `-K`. `command rm -f`
+first removes an old key file, or a symbolic link in its place, so that the
+new file is a regular file that `umask 077` creates readable only by you, and
+`command` runs the `rm` program itself, not an `rm` alias or function of your
+shell, such as a trash wrapper, which could keep the old key file in a trash
+folder; `>|` writes it even when your shell's `noclobber` option is set; and
+if removing it, writing it or `chmod 600` fails, `AC_FILE=` clears the name.
+The last `printf` names the file written or says that no key was saved. The
+lines hold no `!`, which zsh, the default shell on macOS, reads as a history
+reference in an interactive terminal. Never put the key anywhere else: not
+into an environment variable for Branespace, a URL, a command line, a prompt
+or a conversation. To replace the key later, run the same lines again.
 
 ### 5. Check it
 

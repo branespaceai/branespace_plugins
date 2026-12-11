@@ -179,25 +179,42 @@ KEY_PROMPT = "ActiveCampaign API key (hidden), then Return: "
 # before it runs any line, so `read -rs` waits for the key even in a shell that runs pasted lines
 # one at a time (macOS's bash 3.2). The block is a subshell, so the key and the umask end with it
 # however it ends, Control-C included (zsh skips the rest of a brace group then), and its first
-# line turns off tracing and exporting and drops variables of the same names. The key is read in a
-# loop that shows its prompt and asks again
-# after an empty line, so the Return that the user presses after pasting the block is harmless
-# whether or not the shell is already running it. The key is read without echo, checked and
-# written by the shell's own printf, so it is in no command line, no history and no other
-# process's argv. `rm -f` removes an old file or a link in its place first, `>|` writes even when
-# the shell's noclobber option is set, and a failed step clears the name, so the last printf
-# reports that no key was saved.
+# line turns off tracing and exporting and drops variables of the same names. Its second line turns
+# off job control, makes Control-Z do nothing, drops an inherited DEBUG trap and turns off core
+# files, in the block only: stopped at the prompt and resumed with `fg`, the block would wait with
+# the terminal showing what is pasted; with zsh's POSIX_JOBS, zsh refuses the trap and ends the
+# block before its prompt (and `read` would fail there); a DEBUG trap inherited through `set -T` or
+# extdebug gives the terminal back to the user's shell after `mkdir` and `chmod` in bash 5.1 and
+# 5.2, which stops the block at its prompt, and in any bash it would get the key from `$_` before
+# the save line's `chmod`; and where the user's shell allows core files, Control-\ after the read
+# would leave one that holds the key. The key is read in a loop that shows its prompt and asks again
+# until it has read at least 20 of the listed characters and nothing else (bash with nocasematch
+# also lets through a few letters whose lowercase form is listed, such as the Kelvin sign): after an
+# empty line, so the Return that the user presses after pasting the block is harmless whether or not
+# the shell is already running it, and after `fg`, typed when Control-Z seemed to do nothing, or a
+# line of the block pasted a second time, which would otherwise end the block and leave the key
+# pasted next, or the rest of the block, to the user's shell. When `read` fails (Control-D), the
+# loop clears what it read, which zsh keeps from a line ended by Control-D, and ends. After the
+# loop, `trap - TSTP` lets Control-Z stop the block again: zsh lets `rm` and `chmod` stop at
+# Control-Z while the block ignores it, which leaves the block spinning. The key is read without
+# echo, checked and written by the shell's own printf, so it is in no command line, no history and
+# no other process's argv. `command rm -f` removes an old file or a link in its place first, past
+# any `rm` alias or function of the user's shell, `>|` writes even when the shell's noclobber option
+# is set, and a failed step clears the name, so the last printf reports that no key was saved.
 KEY_LINES = (
     "(",
     "set +x +a; unset AC_KEY AC_FILE",
+    "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
     f'AC_KEY=; while [ -z "$AC_KEY" ]; do printf \'{KEY_PROMPT}\'; '
-    "read -rs AC_KEY || break; printf '\\n'; done",
-    f'case "$AC_KEY" in *[^{KEY_CHARACTERS}]*|\'\') AC_FILE= ;; *) AC_FILE=activecampaign.curl '
-    ";; esac",
-    f'[ -n "$AC_FILE" ] && rm -f {CONFIG_HOME}/"$AC_FILE" && printf \'header = "Api-Token: '
+    "read -rs AC_KEY || { AC_KEY=; break; }; printf '\\n'; "
+    f'case "$AC_KEY" in *[^{KEY_CHARACTERS}]*) AC_KEY= ;; esac; '
+    "[ ${#AC_KEY} -ge 20 ] || AC_KEY=; done",
+    "trap - TSTP",
+    '[ -n "$AC_KEY" ] && AC_FILE=activecampaign.curl || AC_FILE=',
+    f'[ -n "$AC_FILE" ] && command rm -f {CONFIG_HOME}/"$AC_FILE" && printf \'header = "Api-Token: '
     f'%s"\\n\' "$AC_KEY" >| {CONFIG_HOME}/"$AC_FILE" && chmod 600 {CONFIG_HOME}/"$AC_FILE" || '
     "AC_FILE=",
     "printf 'ActiveCampaign key file: %s\\n' \"${AC_FILE:-none; this key was not saved}\"",
@@ -459,13 +476,14 @@ def forbidden_mentions(text: str) -> Counter:
     """Count forbidden curl options, routes, hosts, schemes and body keys outside fences.
 
     `command -v`, `read -rs`, `ls -ld`, `rm -f` and `mkdir -p` are commands the user runs in
-    their own terminal, and `[ -n` is the shell's test, not curl options. `-X PUT` is the one
-    method change of the two updates; any other `-X` counts.
+    their own terminal, `[ -n` is the shell's test, `set -T` a shell option and `ulimit -c` a
+    shell limit that the setup names, not curl options. `-X PUT` is the one method change of the
+    two updates; any other `-X` counts.
     """
     text = prose(text)
     for command, plain in (
         ("command -v", "command"), ("read -rs", "read"), ("ls -ld", "ls"), ("rm -f", "rm"),
-        ("mkdir -p", "mkdir"), ("[ -n", "["),
+        ("mkdir -p", "mkdir"), ("[ -n", "["), ("set -T", "set"), ("ulimit -c", "ulimit"),
     ):
         text = text.replace(command, plain)
     text = _PUT.sub("PUT", text)
