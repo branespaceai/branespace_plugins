@@ -491,7 +491,7 @@ def _pty_variants(case: unittest.TestCase) -> dict[str, tuple[str, list[str], st
     variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], bash_prelude)}
     # functrace or extdebug with a DEBUG trap, as bash-preexec can set them: the block inherits the
     # trap (not with extdebug alone in bash 3.2), which in bash 5.1 and 5.2 gives the terminal back
-    # to the shell after `mkdir` and `chmod`, and sees the token in $_ once saved.
+    # to the shell after `mkdir` and `chmod`, and in any bash sees the token in $_ once saved.
     for name, option in (("functrace", "set -T"), ("extdebug", "shopt -s extdebug")):
         debug = f"{bash_prelude}; {option}; trap 'echo \"$_\" >>~/dbg' DEBUG"
         variants[f"bash, {name} and a DEBUG trap"] = ("bash", variants["bash"][1], debug)

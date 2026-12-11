@@ -284,10 +284,9 @@ task's ID, pasted by the user in their own message.
   bash (under functrace; with extdebug alone, bash 3.2 does not pass the trap
   to the block); and the stand-in records the soft limit for core files that
   it inherits, which must be 0 although the shell's own is one block where the
-  hard limit is unlimited (elsewhere the test skips that check: on hardened
-  hosts the hard limit is 0, and raising the soft limit fails): a stand-in
-  that turns its own core files off cannot show that the block's `ulimit -c 0`
-  reaches the commands it runs.
+  hard limit is unlimited (elsewhere, as on hardened hosts whose hard limit is
+  0, the test skips that check): a stand-in that turns its own core files off
+  cannot show that the block's `ulimit -c 0` reaches the commands it runs.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the command forms, the URLs and their values, the bodies and the
