@@ -402,7 +402,7 @@ def _pty_variants(case: unittest.TestCase) -> dict[str, tuple[str, list[str], st
     # back to the shell partway through a block, for example after two outside commands; this block
     # asks before it runs any. The trap appends $_ and the secret's variable to ~/dbg, which the
     # paste test checks for the secret: $_ never holds it, as printf runs in a pipeline, but the
-    # variable does once read, unless the block has dropped the trap.
+    # variable does once read, wherever the block inherits the trap and has not dropped it.
     for name, option in (("functrace", "set -T"), ("extdebug", "shopt -s extdebug")):
         debug = (
             f"{bash_prelude}; {option}; "
@@ -463,10 +463,10 @@ class SecretLinesTests(unittest.TestCase):
         # Its second line makes it ignore Control-Z, which would stop it at the prompt and, after
         # `fg`, leave the terminal echoing the secret as it is pasted. `set +m` comes first: zsh
         # with POSIX_JOBS leaves job control on in the block and would refuse the trap.
-        # `trap - DEBUG` then drops an inherited DEBUG trap: under functrace or extdebug, bash would
-        # run it in the block, where bash 5.1 and 5.2 can give the terminal back to the user's
-        # shell. Without it, the paste test finds the secret in the DEBUG trap's record (see
-        # _pty_variants). `ulimit -c 0` turns off core files, which would hold the secret.
+        # `trap - DEBUG` then drops a DEBUG trap that the block inherits (see _pty_variants), under
+        # which bash 5.1 and 5.2 can give the terminal back to the user's shell; without the line,
+        # the paste test finds the secret in the trap's record. `ulimit -c 0` turns off core files,
+        # which would hold the secret.
         self.assertEqual(SECRET_LINES[2], "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0")
         # The loop names what it waits for, says that nothing will show, and asks again after an
         # empty line, such as the Return pressed after a block that bash 3.2 is already running, and
