@@ -114,6 +114,17 @@ ENV_LINE = (
 )
 # What the key lines show when they wait for the key.
 KEY_PROMPT = "Firecrawl API key (hidden), then Return: "
+# Characters that a key never has but a shell command does: the loop empties a value with any of
+# them, with a space, a tab or another control character, or with fewer than 16 characters, such as
+# `fg`, and asks again. A quote or a backslash would also break the quoted header line.
+REFUSED_CHARACTERS = "'\"();$|&<>\\`"
+KEY_MIN_LENGTH = 16
+KEY_CHECK_LINE = (
+    f'FC_KEY=; while [ -z "$FC_KEY" ]; do printf \'{KEY_PROMPT}\'; '
+    "read -rs FC_KEY || { FC_KEY=; break; }; printf '\\n'; "
+    'case "$FC_KEY" in *[[:space:][:cntrl:]' + "".join("\\" + c for c in REFUSED_CHARACTERS)
+    + "]*) FC_KEY= ;; " + "?" * KEY_MIN_LENGTH + "*) ;; *) FC_KEY= ;; esac; done"
+)
 # Written in one block, in this order. The parentheses make the shell read the whole pasted block
 # before it runs any line, so `read -rs` waits for the key even in a shell that runs pasted lines
 # one at a time (macOS's bash 3.2), and make the block a subshell, so the key and the umask end with
@@ -123,23 +134,32 @@ KEY_PROMPT = "Firecrawl API key (hidden), then Return: "
 # on, as zsh with POSIX_JOBS leaves it, zsh would refuse the trap. It also drops a DEBUG trap
 # inherited from a bash with functrace or extdebug, which in bash 5.1 and 5.2 gives the terminal
 # back to the user's shell after `mkdir` and `chmod`, so the block still asks but stops in
-# `read -rs`, and a key pasted then goes to the user's shell. The key is read in a loop that shows
-# its prompt and asks again after an empty line, so the Return that the user presses after pasting
-# the block is harmless whether or not the shell is already running it. The key is read without echo
-# and written by the shell's own printf, so it is in no command line, no history and no other
-# process's argv.
+# `read -rs`, and a key pasted then goes to the user's shell. Its `ulimit -c 0` keeps the block and
+# its commands from leaving a core file, which would hold the key. The key is read in a loop that
+# shows its prompt and asks again after an empty line, so the Return that the user presses after
+# pasting the block is harmless whether or not the shell is already running it, and after anything
+# that cannot be the key, such as `fg` typed after Control-Z or a line of the block pasted a second
+# time, after which the key pasted next would run as a command. `trap - TSTP` after the loop lets
+# Control-Z stop the block again (under the trap, zsh hung after Control-Z during `rm`), the next
+# line says that nothing was saved if the loop ended without a key, and the last line writes the
+# file only when a key was entered and otherwise ends with status 0, which keeps a shell with
+# errexit open; `command` skips an alias or a function named rm. The key is read without echo and
+# written by the shell's own printf, so it is in no command line, no history and no other process's
+# argv.
 KEY_LINES = (
     "(",
     "set +x +a; unset FC_KEY",
-    "set +m; trap '' TSTP; trap - DEBUG",
+    "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    f'FC_KEY=; while [ -z "$FC_KEY" ]; do printf \'{KEY_PROMPT}\'; '
-    "read -rs FC_KEY || break; printf '\\n'; done",
-    '[ -n "$FC_KEY" ] && '
-    f"rm -f {CONFIG_FILE} && printf 'header = \"Authorization: Bearer %s\"\\n' \"$FC_KEY\" "
-    f">| {CONFIG_FILE} && chmod 600 {CONFIG_FILE}",
+    KEY_CHECK_LINE,
+    "trap - TSTP",
+    "[ -n \"$FC_KEY\" ] || printf '\\nNothing was saved.\\n'",
+    '[ -z "$FC_KEY" ] || { '
+    f"command rm -f {CONFIG_FILE} && "
+    f"printf 'header = \"Authorization: Bearer %s\"\\n' \"$FC_KEY\" >| {CONFIG_FILE} && "
+    f"chmod 600 {CONFIG_FILE}; }}",
     ")",
 )
 USER_TERMINAL_LINES = frozenset(
@@ -291,12 +311,12 @@ _KEY_SPAN = re.compile(r'`"?([A-Za-z][A-Za-z0-9-]*)"?`')
 def forbidden_mentions(text: str) -> Counter:
     """Count forbidden curl options, methods, routes, schemes and body keys outside fences.
 
-    `command -v`, `read -rs` and `rm -f` are shell commands the user runs in their own
-    terminal, not curl options.
+    `command -v`, `read -rs`, `rm -f` and `ulimit -c` are shell commands the user runs in their
+    own terminal, not curl options.
     """
     prose = _FENCE.sub("", text)
-    for command, name in (("command -v", "command"), ("read -rs", "read"), ("rm -f", "rm")):
-        prose = re.sub(rf"\b{re.escape(command)}\b", name, prose)
+    for command in ("command -v", "read -rs", "rm -f", "ulimit -c"):
+        prose = re.sub(rf"\b{re.escape(command)}\b", command.split()[0], prose)
     counted: Counter = Counter()
     for option in _OPTION.findall(prose):
         if option not in ALLOWED_OPTIONS and not _FILE_MODE.fullmatch(option):

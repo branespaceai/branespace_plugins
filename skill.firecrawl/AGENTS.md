@@ -173,37 +173,117 @@
   brace group after Control-C), and its first line, `set +x +a; unset FC_KEY`,
   keeps a shell that traces commands from showing the key and one that exports
   every variable or already exports the name from handing it to `rm` and
-  `chmod`. Its second line, `set +m; trap '' TSTP; trap - DEBUG`, turns off
-  job control in the block and makes it ignore Control-Z (added 2026-12-10,
-  after reviews the same day): a block stopped at the prompt and resumed with
-  `fg` went on waiting in `read -rs` with the terminal's echo back on, so a
-  key pasted then showed on the screen. `set +m` comes first because zsh with
-  `POSIX_JOBS` leaves job control on in the block, and then refuses the trap
-  and ends the block before it asks. `trap - DEBUG` drops a DEBUG trap
-  inherited from a bash with `functrace` or `extdebug` (bash-preexec can set
-  them): in bash 5.1 and 5.2 (not 5.3) such a trap gave the terminal back to
-  the user's shell after `mkdir` and `chmod`, so the block still asked but
-  `read -rs` was stopped (SIGTTOU), and the key pasted then ran in the user's
-  shell. In any bash, the line also keeps such a trap from seeing the key,
-  which `$_` holds once the `printf` that saves it has run. The file is
-  written only when a key was entered (Control-D at the prompt keeps an old
-  file as it was), with `rm -f`, then `>|`, then `chmod 600`: an old file or a
-  link in its place is removed rather than written through, and `noclobber`
-  does not stop the write. The key is read in a loop that shows a prompt and
-  asks again after an empty line, and the user presses Return after pasting
-  the block and pastes the key only when asked: zsh with bracketed paste, the
-  macOS default, waits for that Return, while bash 3.2 runs a block that ends
-  in a line break at once and would otherwise take the Return as an empty key.
+  `chmod`. Its second line, `set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`,
+  turns off job control in the block and makes it ignore Control-Z (added
+  2026-12-10, after reviews the same day): a block stopped at the prompt and
+  resumed with `fg` went on waiting in `read -rs` with the terminal's echo
+  back on, so a key pasted then showed on the screen. `set +m` comes first
+  because zsh with `POSIX_JOBS` leaves job control on in the block, and then
+  refuses the trap and ends the block before it asks. `trap - DEBUG` drops a
+  DEBUG trap inherited from a bash with `functrace` or `extdebug`
+  (bash-preexec can set them): in bash 5.1 and 5.2 (not 5.3) such a trap gave
+  the terminal back to the user's shell after `mkdir` and `chmod`, so the
+  block still asked but `read -rs` was stopped (SIGTTOU), and the key pasted
+  then ran in the user's shell. In any bash, the line also keeps such a trap
+  from seeing the key, which `$_` holds once the `printf` that saves it has
+  run. The file is written only when a key was entered (Control-D at the
+  prompt keeps an old file as it was), with `rm -f`, then `>|`, then
+  `chmod 600`: an old file or a link in its place is removed rather than
+  written through, and `noclobber` does not stop the write. The key is read in
+  a loop that shows a prompt and asks again after an empty line, and the user
+  presses Return after pasting the block and pastes the key only when asked:
+  zsh with bracketed paste, the macOS default, waits for that Return, while
+  bash 3.2 runs a block that ends in a line break at once and would otherwise
+  take the Return as an empty key. Since a review of 2026-12-10, the loop also
+  asks again after anything that cannot be the key: with Control-Z ignored,
+  `fg` and Return typed at the prompt became the key, and a second paste of
+  the block gave the loop its own lines one by one, so the key pasted next ran
+  as a command. So the loop refuses a value with a space, a tab, a quote, a
+  parenthesis, `;`, `$`, `|`, `&`, `<`, `>`, a backslash or a backtick, or
+  with fewer than 16 characters (the key's format is not checked), and
+  `read -rs FC_KEY || { FC_KEY=; break; }` drops what a Control-D after a
+  paste without Return hands over. The same review added `trap - TSTP` after
+  the loop: in zsh, Control-Z during a command that the block ran under the
+  trap, such as `rm`, left the block neither stopped nor finished. A review
+  the same day found a limit of macOS's bash 3.2: once the user's shell has
+  run any `trap` naming TSTP, the block's `trap '' TSTP` has no effect, and no
+  `trap` form overrides it, so Control-Z at the prompt stops the block and
+  after `fg` the key shows as it is pasted (checked on a pty with a fake key;
+  bash 5 and zsh are not affected). A second paste of the block, which ran the
+  trap line in the user's shell, was the block's own way into that state, and
+  the check in the loop closes it; the rest is a known limit, recorded in
+  setup.md and the README, which also tell the user that Control-Z does
+  nothing at the prompt and Control-C cancels. A review the same day found
+  that, with core files on in the user's shell, Control-\ while the block ran
+  a command after the read ended its subshell with a core file holding the key
+  in the current folder (seen with bash 5.2 on Linux); `ulimit -c 0` at the
+  end of the second line turns core files off for the block and its commands.
+  A second review that day found that bash's `TMOUT`, if the user's shell sets
+  it, ended the read after that many seconds, and the block then ended without
+  a word, leaving the user at the prompt to paste the key there; the line
+  after `trap - TSTP` now prints "Nothing was saved." whenever the loop ends
+  without a key. It also found that the `case` kept a value with a control
+  character, such as the Escape that an arrow key sends at the hidden prompt,
+  so a wrong key could be saved; `[:cntrl:]` in its list now refuses one.
   `tests/test_setup.py` runs the lines with fake keys in bash and zsh, with
   `xtrace` and `allexport` on, under `noclobber` with an old file, a read-only
-  file, a link or a folder in the file's place, and pastes them on a
-  pseudo-terminal that acts like a terminal (bracketed-paste markers only
-  while the shell has turned that mode on, Return as CR) in bash without
-  bracketed paste (3.2 on macOS; also with a DEBUG trap under `functrace` or
-  `extdebug`), in zsh 5.9 with and without bracketed paste and with
-  `POSIX_JOBS`, with LF and CR line breaks and with and without the last one,
-  once pressing Control-Z at the prompt before pasting the key, and once
-  pressing Control-C after pasting it.
+  file, a link or a folder in the file's place, in bash with `TMOUT` set while
+  no key comes, and pastes them on a pseudo-terminal that acts like a terminal
+  (bracketed-paste markers only while the shell has turned that mode on,
+  Return as CR) in bash without bracketed paste (3.2 on macOS; also with a
+  DEBUG trap under `functrace` or `extdebug`; with it where bash is 4.4 or
+  later), in zsh 5.9 with and without bracketed paste and with `POSIX_JOBS`,
+  with LF and CR line breaks and with and without the last one, once pressing
+  Control-Z at the prompt and typing `fg` before pasting the key, once pasting
+  the block a second time before it, once pressing Control-C or Control-D
+  after pasting it, once pressing Control-Z while a stand-in for `rm` runs
+  after the read and, where core files go to the current folder (in a
+  container, that depends on the Docker host's core_pattern, which is `core`
+  on Docker Desktop), once pressing Control-\ there. That stand-in ignores
+  Control-Z, so only the block's shell stops: when a zsh 5.9 subshell and its
+  child both stop, `fg` now and then resumes the subshell first, which then
+  spins at full CPU without reaping the child, with or without the block's
+  traps (a race in zsh, reproduced every time by resuming the subshell before
+  the child; Control-C ends it). The stand-in also leaves no core file:
+  Control-\ reaches it too, and of two dumps to `core` at once one can fail,
+  which could be the block's. A test keeps the block within 1,024 bytes:
+  without bracketed paste, macOS's bash 3.2 now and then garbled a longer
+  pasted block. After Control-D the block prints "Nothing was saved." on a
+  line of its own, and after Control-C nothing; the test looks for that line,
+  since the echo of the pasted block shows the words too. Reviews later that
+  day found more. The last line ran its commands after `&&`, so a block that
+  ended without a key ended with status 1, which closes a shell that has
+  `errexit` on; they now run in a group after `||`, so the block ends with
+  status 0 then and still fails when the file cannot be written. The group
+  calls `command rm`, which skips an alias or a function named `rm` that might
+  leave an old file or a link in place. A key pasted without Return before
+  bash's `TMOUT` ended the read stays on the shell's command line, shown,
+  where Return would run it and keep it in the history (checked on a pty with
+  bash 3.2 and 5.2 and a fake key; zsh is not affected), so the README and
+  setup.md tell the user to drop it with Control-C, not Return, and to paste
+  the block again: Control-U would keep it in bash's kill ring, from which
+  Control-Y brings it back, even prompts later, and Return then runs it into
+  the history (checked the same way). Giving `read` a timeout of its own would
+  keep `TMOUT` from ending it, but `TMOUT` is an idle-logout control that an
+  administrator sets, often read-only, and a terminal left at the hidden
+  prompt for that long, where Control-C gives a live shell, is what it exists
+  to prevent, so the block leaves it alone. In ksh, `read -rs` shows the line
+  and saves it in the history (checked with macOS's ksh 93u+ and a fake key),
+  so the README and setup.md say that the block is for bash and zsh. After
+  `bg` instead of `fg`, the zsh race above can leave the block spinning in the
+  background, where `kill` with its job number ends it, as the README and
+  setup.md now say. In zsh, `ulimit -c 0` lowers only the soft limit for core
+  files. The tests now also run the key lines under `errexit` and `nounset`,
+  and under `noclobber` with a function named `rm` that must not run; the
+  DEBUG trap of the bash variants appends `$_` to a file, which must exist,
+  and no file but the saved one may hold the key, which fails without
+  `trap - DEBUG` in any bash (under functrace; with extdebug alone, bash 3.2
+  does not pass the trap to the block); and the stand-in records the soft
+  limit for core files that it inherits, which must be 0 although the shell's
+  own is one block where the hard limit is unlimited (elsewhere the test skips
+  that check: on hardened hosts the hard limit is 0, and raising the soft
+  limit fails): a stand-in that turns its own core files off cannot show that
+  the block's `ulimit -c 0` reaches the commands it runs.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the command forms, the bodies, the target URL rules, the user's
