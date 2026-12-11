@@ -261,37 +261,39 @@ result and never rephrased around moderation; curl 7.83.0 or newer and
   since the echo of the pasted block shows the words too. Reviews later that
   day found more. The last line ran its commands after `&&`, so a block that
   ended without a key ended with status 1, which closes a shell that has
-  `errexit` on; they now run in a group after `||`, so the block ends with
-  status 0 then and still fails when the file cannot be written. The group
-  calls `command rm`, which skips an alias or a function named `rm` that might
-  leave an old file or a link in place. A key pasted without Return before
-  bash's `TMOUT` ended the read stays on the shell's command line, shown,
-  where Return would run it and keep it in the history (checked on a pty with
-  bash 3.2 and 5.2 and a fake key; zsh is not affected), so the README and
-  setup.md tell the user to drop it with Control-C, not Return, and to paste
-  the block again: Control-U would keep it in bash's kill ring, from which
-  Control-Y brings it back, even prompts later, and Return then runs it into
-  the history (checked the same way). Giving `read` a timeout of its own would
-  keep `TMOUT` from ending it, but `TMOUT` is an idle-logout control that an
-  administrator sets, often read-only, and a terminal left at the hidden
-  prompt for that long, where Control-C gives a live shell, is what it exists
-  to prevent, so the block leaves it alone. In ksh, `read -rs` shows the line
-  and saves it in the history (checked with macOS's ksh 93u+ and a fake key),
-  so the README and setup.md say that the block is for bash and zsh. After
-  `bg` instead of `fg`, the zsh race above can leave the block spinning in the
-  background, where `kill` with its job number ends it, as the README and
-  setup.md now say. In zsh, `ulimit -c 0` lowers only the soft limit for core
-  files. The tests now also run the key lines under `errexit` and `nounset`,
-  and under `noclobber` with a function named `rm` that must not run; the
-  DEBUG trap of the bash variants appends `$_` to a file, which must exist,
-  and no file but the saved one may hold the key, which fails without
-  `trap - DEBUG` in any bash (under functrace; with extdebug alone, bash 3.2
-  does not pass the trap to the block); and the stand-in records the soft
-  limit for core files that it inherits, which must be 0 although the shell's
-  own is one block where the hard limit is unlimited (elsewhere, as on
-  hardened hosts whose hard limit is 0, the test skips that check): a stand-in
-  that turns its own core files off cannot show that the block's `ulimit -c 0`
-  reaches the commands it runs.
+  `errexit` on; they now run in a group after `||`, so a block that reaches
+  that line without a key ends with status 0 and still fails when the file
+  cannot be written (under `errexit`, a failing `mkdir` or `chmod`, as when
+  `~/.config` is a file, still ends the block with status 1 before it asks;
+  checked with bash 3.2 and zsh 5.9). The group calls `command rm`, which
+  skips an alias or a function named `rm` that might leave an old file or a
+  link in place. A key pasted without Return before bash's `TMOUT` ended the
+  read stays on the shell's command line, shown, where Return would run it and
+  keep it in the history (checked on a pty with bash 3.2 and 5.2 and a fake
+  key; zsh is not affected), so the README and setup.md tell the user to drop
+  it with Control-C, not Return, and to paste the block again: Control-U would
+  keep it in bash's kill ring, from which Control-Y brings it back, even
+  prompts later, and Return then runs it into the history (checked the same
+  way). Giving `read` a timeout of its own would keep `TMOUT` from ending it,
+  but `TMOUT` is an idle-logout control that an administrator sets, often
+  read-only, and a terminal left at the hidden prompt for that long, where
+  Control-C gives a live shell, is what it exists to prevent, so the block
+  leaves it alone. In ksh, `read -rs` shows the line and saves it in the
+  history (checked with macOS's ksh 93u+ and a fake key), so the README and
+  setup.md say that the block is for bash and zsh. After `bg` instead of `fg`,
+  the zsh race above can leave the block spinning in the background, where
+  `kill` with its job number ends it, as the README and setup.md now say. In
+  zsh, `ulimit -c 0` lowers only the soft limit for core files. The tests now
+  also run the key lines under `errexit` and `nounset`, and under `noclobber`
+  with a function named `rm` that must not run; the DEBUG trap of the bash
+  variants appends `$_` to a file, which must exist, and no file but the saved
+  one may hold the key, which fails without `trap - DEBUG` in any bash (under
+  functrace; with extdebug alone, bash 3.2 does not pass the trap to the
+  block); and the stand-in records the soft limit for core files that it
+  inherits, which must be 0 although the shell's own is one block where the
+  hard limit is unlimited (elsewhere, as on hardened hosts whose hard limit is
+  0, the test skips that check): a stand-in that turns its own core files off
+  cannot show that the block's `ulimit -c 0` reaches the commands it runs.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the command forms, the URLs, the bodies and their value rules, the
