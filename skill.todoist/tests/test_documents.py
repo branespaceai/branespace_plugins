@@ -1,11 +1,13 @@
-"""The limits every document states, the figures and wording that must stay out, and the points
-that every document marks as not verified."""
+"""The limits every document states, the figures and wording that must stay out, the points that
+every document marks as not verified, and the numbered setup steps that README.md and setup.md
+share."""
 
 from __future__ import annotations
 
 import re
 import unittest
 
+from tests.policy import classify
 from tests.support import (
     AGENTS_MD,
     CATALOG_JSON,
@@ -18,8 +20,11 @@ from tests.support import (
     SAFETY_MD,
     SETUP_MD,
     SKILL_MD,
+    fenced_blocks,
     normalized,
     read_text,
+    request,
+    without_fences,
 )
 
 from branespace.kernel.domain.agents.sessions.history_contracts import (
@@ -240,6 +245,173 @@ class CoreFactTests(unittest.TestCase):
             contract["selection_policy"], "complete_terminal_coverage_model_budget_compaction_v1"
         )
         self.assertEqual(contract["generated_text_states"], ["completed"])
+
+
+def _prose(text: str) -> str:
+    return normalized(without_fences(text))
+
+
+def _setup_message(path) -> list[str]:
+    return [
+        block
+        for block in fenced_blocks(read_text(path), "text")
+        if block.startswith("Todoist setup")
+    ]
+
+
+class SetupStepsTests(unittest.TestCase):
+    def test_readme_and_setup_share_the_same_steps(self) -> None:
+        readme, setup = read_text(README_MD), read_text(SETUP_MD)
+        steps = re.findall(r"^## ([0-9]+\. .+)$", setup, re.MULTILINE)
+        self.assertEqual(re.findall(r"^### ([0-9]+\. .+)$", readme, re.MULTILINE), steps)
+        self.assertEqual(
+            steps,
+            ["1. Check curl", "2. Get the personal API token", "3. Check the environment",
+             "4. Save the token in a curl configuration file", "5. Check it",
+             "6. Tell the Agent the paths", "7. First live use"],
+        )
+        for heading in ("Replacing the token", "Removing access"):
+            self.assertIn(f"\n## {heading}\n", setup)
+            self.assertIn(f"\n### {heading}\n", readme)
+        self.assertEqual(len(_setup_message(README_MD)), 1)
+        self.assertEqual(_setup_message(README_MD), _setup_message(SETUP_MD))
+        for text in (readme, setup):
+            normal = normalized(text)
+            for phrase in (
+                "`https://api.todoist.com/api/v1/`",
+                "avatar at the top left",
+                "Settings, then the Integrations tab and its Developer tab",
+                "Copy API token",
+                "40 lower-case hexadecimal characters",
+                "with the same access",
+                "including completing and deleting tasks and deleting projects, and it cannot be "
+                "limited to reading or to some projects",
+                "Todoist gives a personal API token no scopes",
+                "only for OAuth applications",
+                "Todoist documents no expiry for the personal token (not verified)",
+                "are the only limits",
+                "disposable project of",
+                "need curl 7.87.0 or newer: 7.87.0 added `--url-query`",
+                "stops with exit code 26 when the `-K` file cannot be opened",
+                "curl 7.82.0 carries on and sends the request without the token",
+                "with no warning under the skill's `-sS`",
+                "8.4.0",
+                "Ubuntu 22.04 ships curl 7.81.0, which is too old",
+                "Core's computer resource runs on macOS, Linux and Windows, but on Windows a "
+                "conversation may run only Windows PowerShell commands, each approved on its own, "
+                "not the `/usr/bin/env` commands this skill uses, so the skill cannot run there",
+                "Branespace runs curl without them",
+                "`CURL_HOME` does not matter",
+                "`umask 077`",
+                "`read -rs`",
+                "`case` in the loop keeps the token only when it holds nothing but letters and "
+                "digits and has exactly 40 characters",
+                "(that every Todoist token passes this check is not verified)",
+                "Control-D at the prompt leaves an old file as it was",
+                "`printf` is built into the shell",
+                "`command rm -f` first removes an old file, or a symbolic link in its place",
+                "`command` skips an alias or a function named `rm`",
+                "Control-C, not Return, to drop it (Control-U would keep it in the shell's",
+                "in ksh, `read -rs` would show the token and save it in the shell history",
+                "`bg` instead of `fg`, the block can spin in the background until",
+                "`kill` with its job number", "pressed Return, the token is now on",
+                "never written through that link",
+                "`>|` writes the new file even when",
+                "`noclobber` option is set",
+                "`chmod 600` keeps it readable only by",
+                "`(` and `)`",
+                "pasted lines one at a time",
+                "would run as a command",
+                "subshell",
+                "Control-C",
+                "`set +x +a`",
+                "`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`",
+                "`POSIX_JOBS`",
+                "`functrace`",
+                "`extdebug`",
+                "Control-Z",
+                "asks again after an empty line",
+                "`fg` typed after Control-Z",
+                "a line of the block pasted a second time",
+                "At the prompt, Control-Z does nothing, and Control-C cancels",
+                "the trap has no effect once",
+                "naming TSTP, a known limit",
+                "`trap - TSTP` after the loop lets Control-Z stop the block again",
+                "`ulimit -c 0` turns off core files for the block",
+                "a race in zsh itself",
+                "If the block prints \"Nothing was saved.\", it has ended without a",
+                "a bash that sets `TMOUT`",
+                "the line after `trap - TSTP` says \"Nothing was saved.\"",
+                "Control-D on an empty line ends it",
+                "`nocasematch` option set, the check also lets through",
+                "listed one by one",
+                "`header = \"Authorization: Bearer ...\"`",
+                "`TODOIST_API_TOKEN`",
+                "`drwx------`",
+                "`-rw-------`",
+                "is the skill's PROJECTS read",
+                "`\"inbox_project\":true`",
+                "`UNAUTHORIZED`",
+                "zsh, the default shell on macOS",
+                "keep zsh from reading its `?` as a file pattern",
+                "without `~`",
+                "only the two paths",
+                "a new test task",
+                "the approval dialog and choosing \"Approve once\"",
+                "whose `added_by_uid` must equal",
+                "must show the test task with the marker in its `description`",
+                "shows how Todoist keeps the line break",
+                "which Todoist should refuse with HTTP 400 (not verified)",
+                "Issue a new API token",
+                "logs the account out of Todoist on all devices",
+                "(not verified)",
+                "Deleting the key file alone does not end the token.",
+            ):
+                self.assertIn(phrase, normal, phrase)
+        # setup.md also says that the block keeps a shell with errexit open.
+        self.assertIn("the block ends with status 0, which keeps a shell with `errexit` "
+                      "on open", normalized(setup))
+
+    def test_setup_is_written_for_the_user_in_the_third_person(self) -> None:
+        prose = _prose(read_text(SETUP_MD))
+        self.assertNotRegex(prose, r"(?i)\b(you|your|yours|yourself)\b")
+        self.assertIn("The Agent never runs any command on this page", prose)
+        self.assertRegex(_prose(read_text(README_MD)), r"\byour own terminal\b")
+
+    def test_first_live_use_reads_before_it_writes(self) -> None:
+        steps = re.search(r"## 7\. First live use\n(.*?)\n## ", read_text(SETUP_MD), re.DOTALL)[1]
+        items = [normalized(item) for item in re.split(r"\n[0-9]+\. ", "\n" + steps)[1:]]
+        self.assertEqual(len(items), 10)
+        for item, phrase in zip(
+            items,
+            ("a PROJECTS read", "a read of one project and a list of its sections",
+             "a list of that project's tasks", "a filtered list with a space, an `&` and a `#`",
+             "a read of one task and its comments", "a list of the user's labels",
+             "a new test task", "must show the test task with the marker",
+             "a comment of two lines", "a filter that Todoist cannot read"),
+            strict=True,
+        ):
+            self.assertIn(phrase, item)
+        for item in (items[6], items[8]):
+            self.assertIn("a read that confirms it", item)
+        # The account check takes the Inbox's creator as the user, so the first new task
+        # confirms it; the check after an unclear new task reads the marker on a task page.
+        self.assertIn("whose `added_by_uid` must equal the user's ID from the account check",
+                      items[6])
+        self.assertIn("after checking the review and the approval dialog", items[6])
+        # A write is approved once, so that it can never repeat within the prompt unasked.
+        self.assertIn("and choosing \"Approve once\"", items[6])
+        self.assertIn("marker in its `description`", items[7])
+        self.assertIn("which must show the same tasks as the same filter in Todoist", items[3])
+        self.assertIn("which Todoist should refuse with HTTP 400 (not verified)", items[9])
+
+    def test_setup_message_names_only_the_two_paths(self) -> None:
+        (message,) = _setup_message(SETUP_MD)
+        fields = dict(line.split(": ", 1) for line in message.splitlines()[1:])
+        self.assertEqual(list(fields), ["curl", "config"])
+        arguments = request("PROJECTS", curl=fields["curl"], config=fields["config"])
+        self.assertEqual(classify(arguments), "PROJECTS")
+        self.assertTrue(fields["config"].endswith("/.config/brane-todoist/todoist.curl"))
 
 
 if __name__ == "__main__":

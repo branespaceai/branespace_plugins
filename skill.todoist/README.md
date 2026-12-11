@@ -32,7 +32,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.2.0, written against curl 8.7.1 and the Todoist API
+Status: R&D candidate 0.2.1, written against curl 8.7.1 and the Todoist API
 v1 reference. It has not been run against a live Todoist account; see
 [Limits](#limits-and-unverified-items).
 
@@ -154,32 +154,95 @@ variables can contain passwords: never paste them into a conversation.
 ### 4. Save the token in a curl configuration file
 
 ```sh
+(
+set +x +a; unset TD_TOKEN
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 mkdir -p -m 700 ~/.config/brane-todoist
 chmod 700 ~/.config/brane-todoist
 umask 077
-read -rs TD_TOKEN
-case "$TD_TOKEN" in *[^A-Za-z0-9]*) printf 'Unexpected characters: nothing was saved.\n' ;; ????????????????????????????????????????) printf 'header = "Authorization: Bearer %s"\n' "$TD_TOKEN" > ~/.config/brane-todoist/todoist.curl ;; *) printf 'Not a 40-character API token: nothing was saved.\n' ;; esac
-unset TD_TOKEN
-chmod 600 ~/.config/brane-todoist/todoist.curl
+TD_TOKEN=; while [ -z "$TD_TOKEN" ]; do printf 'Todoist API token (hidden), then Return: '; read -rs TD_TOKEN || { TD_TOKEN=; break; }; printf '\n'; case "$TD_TOKEN" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*) TD_TOKEN= ;; ????????????????????????????????????????) ;; *) TD_TOKEN= ;; esac; done
+trap - TSTP
+[ -n "$TD_TOKEN" ] || printf '\nNothing was saved.\n'
+[ -z "$TD_TOKEN" ] || { command rm -f ~/.config/brane-todoist/todoist.curl && printf 'header = "Authorization: Bearer %s"\n' "$TD_TOKEN" >| ~/.config/brane-todoist/todoist.curl && chmod 600 ~/.config/brane-todoist/todoist.curl; }
+)
 ```
 
-After `read -rs TD_TOKEN`, paste the token and press Return; nothing is
-shown. `umask 077` makes new files readable only by you, until you close
-that terminal window. `read -rs` keeps the token off the screen and out of
-the shell history. The `case` line writes the file only when the token holds
-nothing but letters and digits and has exactly 40 characters, because a
-quote, a backslash or a space would break the header line and Todoist's
-examples show tokens of 40 characters; otherwise it prints a message and
-saves nothing (on a first setup the next `chmod` then fails; when replacing
-a token, the old file stays as it was), and you copy the token again (that
-every Todoist token passes this check is not verified). `printf` is built
-into the shell (zsh and bash), so the token is in no program's command line.
-The file holds exactly one line, `header = "Authorization: Bearer ..."` with
-the token, the header that Todoist's reference shows, which curl reads with
-`-K`. `unset TD_TOKEN` removes the token from the shell. Never put the token
-anywhere else: not into an environment variable for Branespace (such as
-`TODOIST_API_TOKEN`), a URL, a command line, a prompt or a conversation. To
-replace the token later, run the same lines again.
+The block is for bash and zsh: in ksh, `read -rs` would show the token and
+save it in the shell history. Paste the whole block and press Return. When it
+asks for the token, paste the token and press Return; nothing is shown. Never
+paste the token before the block asks for it. At the prompt, Control-Z does
+nothing, and Control-C cancels without saving anything. If the block prints
+"Nothing was saved.", it has ended without a token, as after Control-D or once
+a bash that sets `TMOUT` has waited that many seconds. Run it again before you
+paste the token. If bash's `TMOUT` ended the wait after you had pasted the
+token but before you pressed Return, the token is now on your shell's command
+line, shown: press Control-C, not Return, to drop it (Control-U would keep it
+in the shell's kill ring, from which Control-Y brings it back), then paste the
+block again. `(` and `)` make the shell read every line before it runs any of
+them, so `read -rs` waits for the token even in a shell that runs pasted lines
+one at a time, such as macOS's bash 3.2; without them, `read` would take the
+next pasted line as the token, and the token pasted afterwards would run as a
+command, shown on the screen and kept in the shell history. They also make the
+block a subshell, so the token and `umask 077` end with it, even if you press
+Control-C at the prompt. In its first line, `set +x +a` keeps a shell that
+traces its commands from showing the token and one that exports every variable
+from handing it to `rm` and `chmod`, and `unset` drops any variable of the
+same name, for this block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, turns off job control in
+the block and makes it ignore Control-Z: stopped at the prompt and resumed
+with `fg`, it would show the token as you paste it. With job control on, as
+zsh leaves it in the block when its `POSIX_JOBS` option is set, zsh would
+refuse that trap and end the block before it asks. In macOS's bash 3.2 the
+trap has no effect once your shell has run any `trap` naming TSTP, a known
+limit: there Control-Z still stops the block, and after `fg` the token shows
+as you paste it. `trap - DEBUG` drops a DEBUG trap that the block would
+inherit from a bash with `functrace` or `extdebug` (bash-preexec can set
+them): in bash 5.1 and 5.2, such a trap gives the terminal back to your shell
+after `mkdir` and `chmod`, so the block would still ask but stop in
+`read -rs`, and the token you paste would go to your shell. `ulimit -c 0`
+turns off core files for the block and the commands it runs: with them on in
+your shell, Control-\ while the block runs a command after the read would
+leave a core file holding the token. The loop around `read -rs` asks again
+after an empty line: zsh, the default shell on macOS, waits for Return after a
+paste, while bash 3.2 may already be running the block, so that Return does no
+harm. It also asks again after anything that cannot be the token, such as `fg`
+typed after Control-Z or a line of the block pasted a second time, which would
+otherwise be saved, and the token you paste next would run as a command, shown
+on the screen and kept in the shell history; Control-D on an empty line ends
+it without a token. `umask 077` makes the file that the block writes readable
+only by you. `read -rs` keeps the token off the screen and out of the shell
+history. The `case` in the loop keeps the token only when it holds nothing but
+letters and digits and has exactly 40 characters, because a quote, a backslash
+or a space would break the header line and Todoist's examples show tokens of
+40 characters; the letters are ASCII and listed one by one, because a range
+such as `A-Z` can match accented letters in some shells and locales. Otherwise
+the loop asks again, and you copy the token again (that every Todoist token
+passes this check is not verified). If your bash has the `nocasematch` option
+set, the check also lets through a Kelvin sign and a capital I with a dot
+above, which match k and i there. `trap - TSTP` after the loop lets Control-Z
+stop the block again once the token is read: under that trap, zsh would hang
+after Control-Z while the block runs a command such as `rm`. Even without that
+trap, zsh 5.9 now and then hangs after such a Control-Z and `fg`, through a
+race in zsh itself that a plain subshell shows too; Control-C ends it. After
+`bg` instead of `fg`, the block can spin in the background until `kill` with
+its job number, such as `kill %1`, ends it. `printf` is built into the shell
+(zsh and bash), so the token is in no program's command line. The file holds
+exactly one line, `header = "Authorization: Bearer ..."` with the token, the
+header that Todoist's reference shows, which curl reads with `-K`. Nothing is
+written until you have entered a token, so Control-D at the prompt leaves an
+old file as it was. When the loop ends without a token, the line after
+`trap - TSTP` says "Nothing was saved.": after a block that ended without a
+word, you might paste the token at your shell's prompt, where it would run as
+a command, shown on the screen and kept in the shell history. `command rm -f`
+first removes an old file, or a symbolic link in its place (such as one into a
+synced folder of dotfiles), so the token is never written through that link
+(`command` skips an alias or a function named `rm`); `>|` writes the new file
+even when your shell's `noclobber` option is set, and `chmod 600` keeps it
+readable only by you. If removing or writing the file fails, an error message
+shows why, and no token is saved. Never put the token anywhere else: not into
+an environment variable for Branespace (such as `TODOIST_API_TOKEN`), a URL, a
+command line, a prompt or a conversation. To replace the token later, run the
+same lines again.
 
 ### 5. Check it
 
