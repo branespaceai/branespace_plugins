@@ -8,9 +8,13 @@ together.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
+import shutil
+import subprocess
 import unicodedata
+import unittest
 from collections import Counter
 from pathlib import Path
 
@@ -231,21 +235,19 @@ ENV_LINE = (
     "env | grep -oiE "
     "'^(https?_proxy|all_proxy|no_proxy|ssl_cert_file|ssl_cert_dir|curl_ca_bundle)='"
 )
-# The key's check: nothing is written unless the key is 132 characters, `key_` and then only
-# the lower-case hexadecimal digits, listed one by one so that no locale's collation widens a
-# range (Runway's troubleshooting page: `key_` followed by 128 hexadecimal characters).
+# The key's check, in the loop: it keeps the key only if it is 132 characters, `key_` and then only
+# the lower-case hexadecimal digits, listed one by one so that no locale's collation widens a range
+# (Runway's troubleshooting page: `key_` followed by 128 hexadecimal characters).
 KEY_ALPHABET = "0123456789abcdef"
 KEY_LENGTH = 132
-KEY_CHECK_LINE = (
-    f'case "${{#RW_KEY}} $RW_KEY" in "{KEY_LENGTH} key_"*[^{KEY_ALPHABET}]*) printf '
-    "'Unexpected characters: nothing was saved.\\n' ;; "
-    f'"{KEY_LENGTH} key_"*) rm -f {CONFIG_FILE} && printf '
-    "'header = \"Authorization: Bearer %s\"\\n' \"$RW_KEY\" "
-    f">| {CONFIG_FILE} && chmod 600 {CONFIG_FILE} ;; *) printf 'Not a Runway key: nothing was "
-    "saved.\\n' ;; esac"
-)
 # What the key lines show when they wait for the key.
 KEY_PROMPT = "Runway API key (hidden), then Return: "
+KEY_CHECK_LINE = (
+    f'RW_KEY=; while [ -z "$RW_KEY" ]; do printf \'{KEY_PROMPT}\'; '
+    "read -rs RW_KEY || { RW_KEY=; break; }; printf '\\n'; "
+    f'case "${{#RW_KEY}} $RW_KEY" in "{KEY_LENGTH} key_"*[^{KEY_ALPHABET}]*) RW_KEY= ;; '
+    f'"{KEY_LENGTH} key_"*) ;; *) RW_KEY= ;; esac; done'
+)
 # Written in one block, in this order. The parentheses make the shell read the whole pasted block
 # before it runs any line, so `read -rs` waits for the key even in a shell that runs pasted lines
 # one at a time (macOS's bash 3.2), and make the block a subshell, so the key and the umask end with
@@ -255,21 +257,31 @@ KEY_PROMPT = "Runway API key (hidden), then Return: "
 # on, as zsh with POSIX_JOBS leaves it, zsh would refuse the trap. It also drops a DEBUG trap
 # inherited from a bash with functrace or extdebug, which in bash 5.1 and 5.2 gives the terminal
 # back to the user's shell after `mkdir` and `chmod`, so the block still asks but stops in
-# `read -rs`, and a key pasted then goes to the user's shell. The key is read in a loop that shows
-# its prompt and asks again after an empty line, so the Return that the user presses after pasting
-# the block is harmless whether or not the shell is already running it. The key is read without echo
-# and written by the shell's own printf, so it is in no command line, no history and no other
-# process's argv.
+# `read -rs`, and a key pasted then goes to the user's shell. Its `ulimit -c 0` keeps the block and
+# its commands from leaving a core file, which would hold the key. The key is read in a loop that
+# shows its prompt and asks again after an empty line, so the Return that the user presses after
+# pasting the block is harmless whether or not the shell is already running it, and after anything
+# that cannot be the key, such as `fg` typed after Control-Z or a line of the block pasted a second
+# time, after which the key pasted next would run as a command. `trap - TSTP` after the loop lets
+# Control-Z stop the block again (under the trap, zsh hung after Control-Z during `rm`), the next
+# line says that nothing was saved if the loop ended without a key, and the last line writes the
+# file only when a key was entered and otherwise ends with status 0, which keeps a shell with
+# errexit open; `command` skips an alias or a function named rm. The key is read without echo and
+# written by the shell's own printf, so it is in no command line, no history and no other process's
+# argv.
 KEY_LINES = (
     "(",
     "set +x +a; unset RW_KEY",
-    "set +m; trap '' TSTP; trap - DEBUG",
+    "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    f'RW_KEY=; while [ -z "$RW_KEY" ]; do printf \'{KEY_PROMPT}\'; '
-    "read -rs RW_KEY || break; printf '\\n'; done",
     KEY_CHECK_LINE,
+    "trap - TSTP",
+    "[ -n \"$RW_KEY\" ] || printf '\\nNothing was saved.\\n'",
+    f'[ -z "$RW_KEY" ] || {{ command rm -f {CONFIG_FILE} && '
+    f'printf \'header = "Authorization: Bearer %s"\\n\' "$RW_KEY" >| {CONFIG_FILE} && '
+    f"chmod 600 {CONFIG_FILE}; }}",
     ")",
 )
 USER_TERMINAL_LINES = frozenset(
@@ -551,12 +563,12 @@ _CODE_SPAN = re.compile(r'`"?([A-Za-z][A-Za-z0-9_.-]*)"?`')
 def forbidden_mentions(text: str) -> Counter:
     """Count forbidden curl options, routes, hosts, schemes, models and body keys outside fences.
 
-    `command -v`, `read -rs` and `rm -f` are shell commands the user runs in their own
-    terminal, not curl options.
+    `command -v`, `read -rs`, `rm -f` and `ulimit -c` are shell commands the user runs in their
+    own terminal, not curl options.
     """
     prose = without_fences(text)
-    for command, name in (("command -v", "command"), ("read -rs", "read"), ("rm -f", "rm")):
-        prose = re.sub(rf"\b{re.escape(command)}\b", name, prose)
+    for command in ("command -v", "read -rs", "rm -f", "ulimit -c"):
+        prose = re.sub(rf"\b{re.escape(command)}\b", command.split()[0], prose)
     counted: Counter = Counter()
     for option in _OPTION.findall(prose):
         if option not in ALLOWED_OPTIONS and not _FILE_MODE.fullmatch(option):
@@ -570,3 +582,69 @@ def forbidden_mentions(text: str) -> Counter:
         if name in FORBIDDEN_KEYS or name in FORBIDDEN_MODELS:
             counted["`" + name + "`"] += 1
     return counted
+
+
+# The shells and the terminal that the setup tests run the user's lines in.
+@functools.cache
+def _locales() -> tuple[str, ...]:
+    """C and a UTF-8 locale that bash accepts here: en_US.UTF-8, as on macOS, or else C.UTF-8,
+    as in a python:3.14-slim container, which has no en_US.UTF-8."""
+    for name in ("en_US.UTF-8", "C.UTF-8"):
+        probe = subprocess.run(
+            [shutil.which("bash") or "bash", "--noprofile", "--norc", "-c", ":"],
+            env={"PATH": "/usr/bin:/bin", "LANG": name, "LC_ALL": name},
+            capture_output=True, text=True, check=False,
+        )
+        if probe.returncode == 0 and not probe.stderr:
+            return ("C", name)
+    return ("C",)
+
+
+def _shells() -> dict[str, list[str]]:
+    """bash, and zsh where it is installed, each without the user's startup files."""
+    shells = {}
+    for name, options in (("bash", ["--noprofile", "--norc", "-c"]), ("zsh", ["-f", "-c"])):
+        program = shutil.which(name)
+        if program:
+            shells[name] = [program, *options]
+    return shells
+
+
+def _pty_variants(case: unittest.TestCase) -> dict[str, tuple[str, list[str], str]]:
+    """bash without bracketed paste, as macOS's bash 3.2 runs, also with a DEBUG trap under set -T
+    or extdebug, and with it on where bash is 4.4 or later; where installed, zsh with and without
+    bracketed paste and zsh with POSIX_JOBS, which leaves job control on in the block; each starting
+    from umask 022 so that CHECK shows whether the block's umask 077 stayed behind."""
+    history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY; umask 022"
+    shells = _shells()
+    case.assertIn("bash", shells)
+    # bash 5 turns bracketed paste on; off, it runs pasted lines one at a time as macOS's bash
+    # 3.2 does, which ignores the setting.
+    bash_prelude = "umask 022; bind 'set enable-bracketed-paste off' 2>/dev/null"
+    variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], bash_prelude)}
+    # functrace or extdebug with a DEBUG trap, as bash-preexec can set them: the block inherits the
+    # trap (not with extdebug alone in bash 3.2), which in bash 5.1 and 5.2 gives the terminal back
+    # to the shell after `mkdir` and `chmod`, and sees the key in $_ once saved.
+    for name, option in (("functrace", "set -T"), ("extdebug", "shopt -s extdebug")):
+        debug = f"{bash_prelude}; {option}; trap 'echo \"$_\" >>~/dbg' DEBUG"
+        variants[f"bash, {name} and a DEBUG trap"] = ("bash", variants["bash"][1], debug)
+    # One variant keeps bracketed paste on where bash has it (4.4 and later; default from 5.1).
+    version = subprocess.run([shells["bash"][0], "--noprofile", "--norc", "-c",
+                              'echo "${BASH_VERSINFO[@]:0:2}"'], capture_output=True, text=True,
+                             check=False).stdout.split()
+    if tuple(int(part) for part in version if part.isdigit()) >= (4, 4):
+        variants["bash, bracketed paste"] = ("bash", ["--noprofile", "--norc", "-i"],
+                                             "umask 022; bind 'set enable-bracketed-paste on'")
+    if "zsh" in shells:
+        variants["zsh, bracketed paste"] = ("zsh", ["-f", "-i"], history_on)
+        variants["zsh, no bracketed paste"] = ("zsh", ["-f", "-i"],
+                                               history_on + "; unset zle_bracketed_paste")
+        variants["zsh, POSIX_JOBS"] = ("zsh", ["-f", "-i"], history_on + "; setopt POSIX_JOBS")
+    return variants
+
+
+def _terminal(home: str) -> dict[str, str]:
+    return {
+        "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "LANG": "C",
+        "PS1": "$ ", "HISTFILE": str(Path(home, "history")),
+    }

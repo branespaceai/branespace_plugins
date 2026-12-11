@@ -21,6 +21,8 @@ from tests.support import (
     GEN45_TEXT_RATIOS,
     IMAGE_PRICES,
     IMAGE_RATIOS,
+    KEY_CHECK_LINE,
+    KEY_LINES,
     MAX_SEED,
     PRICE_DATE,
     README_MD,
@@ -135,7 +137,7 @@ class DocumentTests(unittest.TestCase):
             SETUP_MD: (
                 "curl 7.83.0 or newer", "the minimum payment is $10, which buys 1,000 credits at "
                 "$0.01 each", "`key_` followed by 128 hexadecimal characters",
-                "the key is 132 characters long", "at most 2,048 characters",
+                "keeps the key only when it is 132 characters long", "at most 2,048 characters",
             ),
             AGENTS_MD: (
                 "`--max-time 90`", "curl 7.83.0 or newer", "of 13 to 2,048 characters",
@@ -479,13 +481,18 @@ class SetupStepsTests(unittest.TestCase):
                 "`CURL_HOME` does not matter",
                 "`umask 077`",
                 "`read -rs`",
-                "`case` line writes the file only when the key is 132 characters long, `key_` "
+                "`case` in the loop keeps the key only when it is 132 characters long, `key_` "
                 "followed by nothing but the hexadecimal digits `0` to `9` and `a` to `f`, listed "
                 "one by one so that no language setting widens them",
                 "(that every Runway key has this shape is not verified on a live key)",
-                "(when replacing a key, the old file stays as it was)",
+                "Control-D at the prompt leaves an old file as it was",
                 "`printf` is built into the shell",
-                "`rm -f` first removes an old file, or a symbolic link in its place",
+                "`command rm -f` first removes an old file, or a symbolic link in its place",
+                "`command` skips an alias or a function named `rm`",
+                "Control-C, not Return, to drop it (Control-U would keep it in the shell's",
+                "in ksh, `read -rs` would show the key and save it in the shell history",
+                "`bg` instead of `fg`, the block can spin in the background until",
+                "`kill` with its job number",
                 "never written through that link",
                 "`>|` writes the new file even when",
                 "`noclobber` option is set",
@@ -496,12 +503,25 @@ class SetupStepsTests(unittest.TestCase):
                 "subshell",
                 "Control-C",
                 "`set +x +a`",
-                "`set +m; trap '' TSTP; trap - DEBUG`",
+                "`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`",
                 "`POSIX_JOBS`",
                 "`functrace`",
                 "`extdebug`",
                 "Control-Z",
                 "asks again after an empty line",
+                "`fg` typed after Control-Z",
+                "a line of the block pasted a second time",
+                "At the prompt, Control-Z does nothing, and Control-C cancels",
+                "the trap has no effect once",
+                "naming TSTP, a known limit",
+                "`trap - TSTP` after the loop lets Control-Z stop the block again",
+                "`ulimit -c 0` turns off core files for the block",
+                "a race in zsh itself",
+                "If the block prints \"Nothing was saved.\", it has ended without a",
+                "a bash that sets `TMOUT`",
+                "the line after `trap - TSTP` says \"Nothing was saved.\"",
+                "Control-D on an empty line ends it",
+                "`nocasematch` option set, the check also lets through",
                 '`header = "Authorization: Bearer ..."`',
                 "the version header is not secret and is part of every command instead",
                 "`RUNWAYML_API_SECRET`",
@@ -528,6 +548,9 @@ class SetupStepsTests(unittest.TestCase):
                 "Deleting the key file alone does not end the key.",
             ):
                 self.assertIn(phrase, normal, phrase)
+        # setup.md also says that the block keeps a shell with errexit open.
+        self.assertIn("the block ends with status 0, which keeps a shell with `errexit` "
+                      "on open", normalized(setup))
 
     def test_setup_is_written_for_the_user_in_the_third_person(self) -> None:
         prose = _prose(read_text(SETUP_MD))
@@ -589,6 +612,25 @@ class SetupStepsTests(unittest.TestCase):
         self.assertEqual(classify(request("ORG", curl=fields["curl"], config=fields["config"])),
                          "ORG")
         self.assertTrue(fields["config"].endswith("/.config/brane-runway/runway.curl"))
+
+    def test_setup_says_to_press_return_and_to_paste_the_key_only_when_asked(self) -> None:
+        # Pasting the key at the shell's prompt, before the block asks for it, would show it
+        # and keep it in the history; so both pages say to press Return after the block and to
+        # wait.
+        for path in (SETUP_MD, README_MD):
+            text = read_text(path)
+            start = text.index(KEY_CHECK_LINE)
+            after = normalized(text[start:text.index("\n\n", text.index("```", start) + 4)])
+            self.assertRegex(after, r"[Pp]astes? the whole block and press(es)? Return\.",
+                             path.name)
+            self.assertIn("When it asks for the key", after, path.name)
+            self.assertRegex(after, r"[Nn]ever pastes? the key before the block asks for it",
+                             path.name)
+
+    def test_the_pasted_block_stays_within_1024_bytes(self) -> None:
+        # Without bracketed paste, macOS's bash 3.2 now and then garbled a pasted block longer than
+        # 1,024 bytes, so the block stays within that.
+        self.assertLessEqual(len(("\n".join(KEY_LINES) + "\n").encode()), 1024)
 
 
 if __name__ == "__main__":

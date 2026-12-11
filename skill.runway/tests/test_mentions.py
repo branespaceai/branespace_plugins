@@ -12,11 +12,14 @@ from tests.support import (
     CATALOG_JSON,
     COMMANDS_MD,
     DOCUMENTS,
+    INSTALL_LINES,
     PREFIX,
     README_MD,
     SAFETY_MD,
     SETUP_MD,
     SKILL_MD,
+    USER_TERMINAL_LINES,
+    VERSION_HEADER,
     bullets,
     fence_languages,
     fence_markers,
@@ -25,6 +28,7 @@ from tests.support import (
     normalized,
     read_text,
     section,
+    sh_lines,
 )
 from tests.test_sentinels import (
     NO_OTHER_GENERATION,
@@ -288,6 +292,26 @@ class MentionTests(unittest.TestCase):
         )
         for text in passed:
             self.assertEqual(forbidden_mentions(text), Counter(), text)
+
+    def test_user_lines_are_the_documented_setup_only(self) -> None:
+        self.assertEqual(set(sh_lines(SETUP_MD)), set(USER_TERMINAL_LINES))
+        self.assertEqual(set(sh_lines(README_MD)), USER_TERMINAL_LINES | INSTALL_LINES)
+        for path in DOCUMENTS:
+            if path not in (SETUP_MD, README_MD):
+                self.assertFalse(set(sh_lines(path)) & USER_TERMINAL_LINES,
+                                 f"{path.name} repeats setup lines")
+        for path in (SETUP_MD, README_MD):
+            for line in sh_lines(path):
+                checked = line.replace("command -v", "command").replace("read -rs", "read")
+                # The check line's version header is the only `-H` a user line holds.
+                checked = checked.replace(f"-H '{VERSION_HEADER}'", "")
+                self.assertNotRegex(
+                    checked,
+                    r"(^| )-[kvoLdFGXHI]( |$)|--insecure|--trace|--data|--json|RUNWAYML_API_SECRET"
+                    r"|\becho\b|\bexport RW|\bsudo\b|\bcat\b|history|Bearer [^%]|mcp\.runwayml"
+                    r"|text_to_image|text_to_video|image_to_video|DELETE",
+                    (path.name, line),
+                )
 
 
 class FenceTests(unittest.TestCase):
