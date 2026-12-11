@@ -164,19 +164,19 @@ Control-Z does nothing, and Control-C cancels without sending anything. If the
 block prints "Nothing was sent.", it has ended without a secret, as after
 Control-D or once a bash that sets `TMOUT` has waited that many seconds. Run
 it again before you paste the secret. If bash's `TMOUT` ended the wait after
-you had pasted the secret, the secret is now on your shell's command line,
-shown: press Control-C, not Return, to drop it (Control-U would keep it in the
-shell's kill ring, from which Control-Y brings it back), then paste the block
-again. `(` and `)` make the shell read every line before it runs any of them,
-so `read -rs` waits for the secret even in a shell that runs pasted lines one
-at a time, such as macOS's bash 3.2; without them, `read` would take the next
-pasted line as the secret, and the secret pasted afterwards would run as a
-command, shown on the screen and kept in the shell history. They also make the
-block a subshell, so the secret ends with it, even if you press Control-C at
-the prompt. In its first line, `set +x +a` keeps a shell that traces its
-commands from showing the secret and one that exports every variable from
-handing it to `branespace`, and `unset` drops any variable of the same name,
-for this block only. Its second line,
+you had pasted the secret but before you pressed Return, the secret is now on
+your shell's command line, shown: press Control-C, not Return, to drop it
+(Control-U would keep it in the shell's kill ring, from which Control-Y brings
+it back), then paste the block again. `(` and `)` make the shell read every
+line before it runs any of them, so `read -rs` waits for the secret even in a
+shell that runs pasted lines one at a time, such as macOS's bash 3.2; without
+them, `read` would take the next pasted line as the secret, and the secret
+pasted afterwards would run as a command, shown on the screen and kept in the
+shell history. They also make the block a subshell, so the secret ends with
+it, even if you press Control-C at the prompt. In its first line, `set +x +a`
+keeps a shell that traces its commands from showing the secret and one that
+exports every variable from handing it to `branespace`, and `unset` drops any
+variable of the same name, for this block only. Its second line,
 `set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, turns off job control in
 the block and makes it ignore Control-Z: stopped at the prompt and resumed
 with `fg`, it would show the secret as you paste it. With job control on, as
