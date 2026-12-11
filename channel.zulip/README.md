@@ -124,24 +124,32 @@ For a checkout, the block below also creates the connection. With
 `--secret-values-json-stdin`, the command reads `{"api_key": "..."}` from
 standard input, so the key never appears in a command line. A Zulip API key is
 32 letters and digits, so it needs no JSON escaping. Replace `BOT_EMAIL` and
-the address with your bot's email and your organization's address. Paste the
-block and press Return. When it asks for the key, paste the key and press
-Return; nothing is shown.
+the address with your bot's email and your organization's address. The block is
+for bash and zsh: in ksh93, `read -s` saves what it reads to the shell's
+history, and the key shows as you paste it. Paste the block and press Return.
+When it asks for the key, paste the key and press Return; nothing is shown.
+While it asks, Control-Z does nothing and Control-C cancels.
 
 ```sh
 (
+set +x +a; unset ZULIP_BOT_API_KEY
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 ZULIP_BOT_API_KEY=
 while [ -z "$ZULIP_BOT_API_KEY" ]; do
   printf 'Zulip bot API key (hidden), then Return: '
-  read -rs ZULIP_BOT_API_KEY || break
+  read -rs ZULIP_BOT_API_KEY || { ZULIP_BOT_API_KEY=; break; }
   printf '\n'
+  case $ZULIP_BOT_API_KEY in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*) ZULIP_BOT_API_KEY= ;; esac
+  [ ${#ZULIP_BOT_API_KEY} -eq 32 ] || ZULIP_BOT_API_KEY=
 done
+trap - TSTP
 [ -n "$ZULIP_BOT_API_KEY" ] && printf '{"api_key":"%s"}' "$ZULIP_BOT_API_KEY" | branespace connections onboard \
   --home "$BRANESPACE_DEV_HOME" \
   --plugin-source-root "$BRANESPACE_CORE/plugins" --plugin-source-root "$BRANESPACE_PLUGINS" \
   --connection-type-id ai.branespace.channel.zulip.connection.bot \
   --display-name "Zulip" --set-default --secret-values-json-stdin \
   --settings-json '{"bot_email":"BOT_EMAIL","server_url":"https://your-organization.zulipchat.com"}'
+[ -n "$ZULIP_BOT_API_KEY" ] || printf '\nNo connection was made.\n'
 )
 ```
 
@@ -156,6 +164,55 @@ history. `read -rs` keeps the key off the screen and out of the history,
 line, and nothing runs without a key. The parentheses also run the block in a
 subshell, so the key is gone from the shell when the block ends, even if you
 press Control-C while the connection is being created.
+
+Inside the parentheses, the first two lines act in the block only.
+`set +x +a; unset ZULIP_BOT_API_KEY` keeps a shell that traces its commands
+from showing the key and one that exports every variable from handing it to
+`branespace`, and drops any variable of the same name, such as one exported for
+the `env:` reference below. `set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`
+turns off job control in the block, so that zsh accepts the trap even with its
+`POSIX_JOBS` option set (zsh would otherwise refuse the trap and end the block
+before the question appears); makes Control-Z do nothing while the block waits
+(stopped there and resumed with `fg`, the block would keep waiting while the
+terminal showed the key as you paste it); and drops a DEBUG trap that the block
+inherited, as bash's `set -T` or `extdebug` passes one on. In bash 5.1 and 5.2,
+such a trap gives the terminal back to your shell once a block has started two
+programs: the question still appears, but a key pasted then goes to your shell.
+This block starts no program before it asks, so here dropping the trap is a
+safeguard. Last, `ulimit -c 0` turns off core dumps in the block and the
+programs it starts: where your shell allows them (`ulimit -c unlimited`),
+Control-\ while the connection is created would otherwise leave a core dump
+holding the key, such as a `core` file in the current folder on Linux.
+
+Inside the loop, the block checks that what it reads looks like a Zulip API
+key, 32 ASCII letters or digits, and asks again if it does not. So `fg`, typed
+because Control-Z seemed to do nothing, is not taken as the key, and neither is
+the block pasted a second time: each of its lines is read as a wrong key, and
+none runs in your shell. The letters and digits are listed one by one because
+macOS's bash 3.2 lets accented letters through a range such as `A-Z` in a UTF-8
+locale. If the input ends before Return, as when you press Control-D after
+pasting the key (twice in bash), nothing is sent. Whenever the loop ends
+without a key, as after Control-D or when bash's `TMOUT` ends the wait, the
+block prints "No connection was made." and ends: paste the block again before
+the key, which would otherwise go to your shell, shown and kept in its history.
+If bash's `TMOUT` ended the wait after you had pasted the key but before you
+pressed Return, the key is now on your shell's command line, shown: press
+Control-C, not Return, to drop it (Control-U would keep it in the shell's kill
+ring, from which Control-Y brings it back), then paste the block again.
+`trap - TSTP` after the loop gives Control-Z back while the connection is
+created, so that it suspends the block and `fg` resumes it; with the trap still
+set, bash would ignore it there and zsh would hang until Control-C.
+
+In zsh 5.9, now and then your shell's prompt does not come back after `fg`,
+because of a race in zsh between the block's shell and `branespace`, which both
+stopped. `branespace` still finishes, and its output says whether it created
+the connection; Control-C then ends the block, whose shell is left busy, and
+brings your shell's prompt back. After `bg` instead of `fg`, your prompt comes
+back, but `jobs` may still show the block running once `branespace` has
+finished: `kill %1`, with the number `jobs` shows, ends it. Before you paste
+the block again, check with
+`branespace connections list --home "$BRANESPACE_DEV_HOME"` that you would not
+create a second connection.
 
 Keep the computer running Branespace awake and online, with the Core backend
 running. Closing the module window does not stop the backend-owned listener.
@@ -217,8 +274,9 @@ only inside a desktop session (`DISPLAY` or `WAYLAND_DISPLAY` set); the shell's
 default handler on Windows, without a child process. Where it is unavailable,
 the page shows the guide's address instead and setup continues.
 
-The unit tests pass on macOS. The plugin and its tests have not run on Linux or
-on Windows; the Windows branches are covered only by tests that simulate it.
+The unit tests pass on macOS and in an offline Linux container (bash 5.2, no
+zsh). The plugin itself has not run on Linux or on Windows; the Windows
+branches are covered only by tests that simulate it.
 
 Core itself, outside this plugin, stores typed secrets in the macOS Keychain, in
 an encrypted vault for your account on Windows or, on Linux, in an unlocked
@@ -396,15 +454,25 @@ PYTHONPATH=/path/to/branespace:. python3.14 -B -m unittest discover -s tests -t 
 ruff check --no-cache .
 ```
 
-The plugin has 149 focused tests: server addresses, credentials, routing and
+The plugin has 162 focused tests: server addresses, credentials, routing and
 admission, literal replies checked against a model of Zulip's Markdown, the
 REST client and its handling of short answers, the event queue's registration,
 acknowledgement, bounded repeats and deletion, provider contracts, setup
 guidance with the opener chosen per system, the bounded process runner and page
 opener, this README's commands run against a stand-in `branespace` (the key
-block's steps followed on a pty that behaves like a terminal, in bash 3.2 and
-in zsh with and without bracketed paste, with and without the block's final
-line break), its steps and disclosures, and the folder's own text hygiene.
+block's steps followed on a pty that behaves like a terminal, in bash without
+bracketed paste, bash with a DEBUG trap under `set -T` or `extdebug`, bash with
+bracketed paste where bash 4.4 or later runs, and zsh with and without
+bracketed paste and with `POSIX_JOBS`, with and without the block's final line
+break, pressing Control-Z at the prompt and then typing `fg`, pasting the block
+again at the prompt, ending there with Control-D or Control-C or letting bash's
+`TMOUT` end the wait, pressing Control-Z or Control-C while the connection is
+created, and pressing Control-\ then with core dumps on where Linux writes them
+to the current folder; that, with core dumps on, the programs it starts inherit
+none; the block run with tracing and exporting on, fed wrong keys, and ended
+without Return, also under `set -eu`; and its size, kept within 1,024 bytes),
+its steps and disclosures, and the folder's own text hygiene.
 `native_process.py` and `native_open.py` are copies of a shared portable
 reference used by the other channel plugins. No test contacts a server, uses a
-real key or opens a real page. They ran on macOS only.
+real key or opens a real page. They ran on macOS (bash 3.2, zsh 5.9) and in an
+offline Linux container (bash 5.2, no zsh).
