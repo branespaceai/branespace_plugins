@@ -314,7 +314,7 @@ class SetupStepsTests(unittest.TestCase):
                 "Control-C, not Return, to drop it (Control-U would keep it in the shell's",
                 "in ksh, `read -rs` would show the token and save it in the shell history",
                 "`bg` instead of `fg`, the block can spin in the background until",
-                "`kill` with its job number",
+                "`kill` with its job number", "pressed Return, the token is now on",
                 "never written through that link",
                 "`>|` writes the new file even when",
                 "`noclobber` option is set",
