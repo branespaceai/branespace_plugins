@@ -13,11 +13,15 @@ from tests.support import (
     CATALOG_JSON,
     COMMANDS_MD,
     DOCUMENTS,
+    INSTALL_LINES,
+    KEY_LINES,
     PREFIX,
     README_MD,
     SAFETY_MD,
     SETUP_MD,
     SKILL_MD,
+    TOKEN_CHECK_LINE,
+    USER_TERMINAL_LINES,
     bullets,
     fence_languages,
     fence_markers,
@@ -26,6 +30,7 @@ from tests.support import (
     normalized,
     read_text,
     section,
+    sh_lines,
 )
 from tests.test_sentinels import (
     INCOMPLETE,
@@ -240,6 +245,25 @@ class DocumentTests(unittest.TestCase):
             text = normalized(read_text(path))
             for phrase in phrases:
                 self.assertIn(phrase, text, f"{path.name} lost: {phrase}")
+
+    def test_setup_says_to_press_return_and_to_paste_the_token_only_when_asked(self) -> None:
+        # Pasting the token at the shell's prompt, before the block asks for it, would show it
+        # and keep it in the history; so both pages say to press Return after the block and to
+        # wait.
+        for path in (SETUP_MD, README_MD):
+            text = read_text(path)
+            start = text.index(TOKEN_CHECK_LINE)
+            after = normalized(text[start:text.index("\n\n", text.index("```", start) + 4)])
+            self.assertRegex(after, r"[Pp]astes? the whole block and press(es)? Return\.",
+                             path.name)
+            self.assertIn("When it asks for the token", after, path.name)
+            self.assertRegex(after, r"[Nn]ever pastes? the token before the block asks for it",
+                             path.name)
+
+    def test_the_pasted_block_stays_within_1024_bytes(self) -> None:
+        # Without bracketed paste, macOS's bash 3.2 now and then garbled a pasted block longer than
+        # 1,024 bytes, so the block stays within that.
+        self.assertLessEqual(len(("\n".join(KEY_LINES) + "\n").encode()), 1024)
 
 
 class ChecklistTests(unittest.TestCase):
@@ -505,6 +529,24 @@ def _core_window_records(text: str) -> list[str]:
         if any(phrase in " ".join(record.split()) for phrase in _CORE_WINDOW)
         and text.split(record, 1)[1].startswith(_CORE_FIX)
     ]
+
+    def test_user_lines_are_the_documented_setup_only(self) -> None:
+        self.assertEqual(set(sh_lines(SETUP_MD)), set(USER_TERMINAL_LINES))
+        self.assertEqual(set(sh_lines(README_MD)), USER_TERMINAL_LINES | INSTALL_LINES)
+        for path in DOCUMENTS:
+            if path not in (SETUP_MD, README_MD):
+                self.assertFalse(
+                    set(sh_lines(path)) & USER_TERMINAL_LINES, f"{path.name} repeats setup lines"
+                )
+        for path in (SETUP_MD, README_MD):
+            for line in sh_lines(path):
+                self.assertNotRegex(
+                    line.replace("command -v", "command").replace("read -rs", "read"),
+                    r"(^| )-[kvoLdFGX]( |$)|--insecure|--trace|--data|MONDAY_API_TOKEN|MONDAY_TOKEN"
+                    r"|\becho\b|\bexport MD|\bsudo\b|\bcat\b|history|Idempotency-Key|Bearer"
+                    r"|\bey[J]",
+                    (path.name, line),
+                )
 
 
 class CoreApprovalChoiceTests(unittest.TestCase):

@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import contextlib
-import functools
 import json
 import os
 import re
+import resource
 import select
 import shlex
-import shutil
 import signal
 import stat
 import string
-import subprocess
 import tempfile
 import time
 import unittest
@@ -22,22 +20,31 @@ from pathlib import Path
 
 from tests.policy import classify
 from tests.support import (
+    _RAISE_CORE_LIMIT,
+    _WAITS,
     API,
     CHECK_LINE,
     CONFIG_FILE,
     CONFIG_HOME,
-    DOCUMENTS,
     ENV_LINE,
-    INSTALL_LINES,
     KEY_LINES,
     PREFIX,
     README_MD,
     SETUP_MD,
     TOKEN_CHARACTERS,
     TOKEN_CHECK_LINE,
+    TOKEN_MIN_LENGTH,
     TOKEN_PROMPT,
-    USER_TERMINAL_LINES,
     VERSION_HEADER,
+    _header,
+    _locales,
+    _prose,
+    _pty_variants,
+    _run,
+    _setup_message,
+    _shells,
+    _terminal,
+    _waiting_stand_in,
     body,
     fenced_blocks,
     normalized,
@@ -46,108 +53,60 @@ from tests.support import (
     sh_lines,
 )
 
-_FENCE = re.compile(r"^ *```[a-z]*\n.*?^ *```$", re.DOTALL | re.MULTILINE)
-
-
-UNEXPECTED = "Unexpected characters: nothing was saved.\n"
 # Fake tokens only, built from fragments so that the repository's secret scan does not match this
-# file. The lines accept a token of ASCII letters, digits, `.`, `_` and `-` and nothing else, and
-# refuse an empty one; read -rs drops the spaces around a token.
+# file. The loop keeps a token of at least 16 ASCII letters, digits, `.`, `_` and `-` and asks
+# again after anything else; read -rs drops the spaces around a token.
 _VALID = "ey" + "JhbGciOiJIUzI1NiJ9." + "ey" + "J0aWQiOjF9.abc_DEF-123"
-_TOKENS = {
-    _VALID: None,
-    "abc123": None,
-    "  " + _VALID + "  ": None,
-    "": UNEXPECTED,
-    "   ": UNEXPECTED,
-    'a"b': UNEXPECTED,
-    "a\\b": UNEXPECTED,
-    "a b": UNEXPECTED,
-    "a=b": UNEXPECTED,
-    "a+b/c": UNEXPECTED,
-    "a$b": UNEXPECTED,
-    "a\tb": UNEXPECTED,
-    "t\xe9st": UNEXPECTED,
-    "t\uff21st": UNEXPECTED,
-    "t\U00000435st": UNEXPECTED,
-    "test\U0000200b": UNEXPECTED,
+_TOKENS = {  # value: whether the lines save it
+    _VALID: True,
+    "abc123": False,
+    "  " + _VALID + "  ": True,
+    "": False,
+    "   ": False,
+    "fg": False,
+    "c" * 15: False,
+    "c" * 16: True,
+    'a"b' + "c" * 16: False,
+    "a\\b" + "c" * 16: False,
+    "a b" + "c" * 16: False,
+    "a=b" + "c" * 16: False,
+    "a+b/c" + "c" * 16: False,
+    "a$b" + "c" * 16: False,
+    "a\tb" + "c" * 16: False,
+    "t\xe9st" + "c" * 16: False,
+    "t\uff21st" + "c" * 16: False,
+    "t\U00000435st" + "c" * 16: False,
+    "test\U0000200b" + "c" * 16: False,
 }
 
 
-@functools.cache
-def _locales() -> tuple[str, ...]:
-    """C and a UTF-8 locale that bash accepts here: en_US.UTF-8, as on macOS, or else C.UTF-8,
-    as in a python:3.14-slim container, which has no en_US.UTF-8."""
-    for name in ("en_US.UTF-8", "C.UTF-8"):
-        probe = subprocess.run(
-            [shutil.which("bash") or "bash", "--noprofile", "--norc", "-c", ":"],
-            env={"PATH": "/usr/bin:/bin", "LANG": name, "LC_ALL": name},
-            capture_output=True, text=True, check=False,
-        )
-        if probe.returncode == 0 and not probe.stderr:
-            return ("C", name)
-    return ("C",)
-
-
-def _prose(text: str) -> str:
-    return normalized(_FENCE.sub("", text))
-
-
-def _setup_message(path) -> list[str]:
-    return [
-        block
-        for block in fenced_blocks(read_text(path), "text")
-        if block.startswith("monday.com setup")
-    ]
-
-
-def _shells() -> dict[str, list[str]]:
-    """bash, and zsh where it is installed, each without the user's startup files."""
-    shells = {}
-    for name, options in (("bash", ["--noprofile", "--norc", "-c"]), ("zsh", ["-f", "-c"])):
-        program = shutil.which(name)
-        if program:
-            shells[name] = [program, *options]
-    return shells
-
-
-def _run(command: list[str], script: str, token: str, home: str, locale: str = "C"):
-    environment = {"HOME": home, "PATH": "/usr/bin:/bin", "LANG": locale, "LC_ALL": locale}
-    return subprocess.run(
-        [*command, script], input=token + "\n", capture_output=True, text=True,
-        env=environment, cwd=home, timeout=30, check=False,
-    )
-
-
-def _header(token: str) -> str:
-    return 'header = "Authorization: ' + token + '"\n'
-
-
 _PASTE_MODE_ON, _PASTE_MODE_OFF = b"\x1b[?2004h", b"\x1b[?2004l"
-CONTROL_C = b"\x03"
-CONTROL_Z = b"\x1a"
+CONTROL_C, CONTROL_D, CONTROL_Z, CONTROL_BACKSLASH = b"\x03", b"\x04", b"\x1a", b"\x1c"
 # Typed after the block: what the shell still holds. Its output, unlike its echo, has no %s.
 CHECK = 'printf \'CHECK:[%s][%s]\\n\' "${MD_TOKEN-unset}" "$(umask -S)"'
 _CHECKED = re.compile(rb"CHECK:\[(?!%s)[^\r\n]*\r\n")
 CLEAN = "CHECK:[unset][u=rwx,g=rx,o=rx]"
+_ENDED = "\nNothing was saved.\n"  # printed when the loop ends without a token
 
 
 def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, block: str,
-                    value: str, interrupt: bool = False,
-                    suspend: bool = False) -> tuple[list[str], str, int]:
+                    value: str, before: str = "", end: bytes = b"\r",
+                    stop_at: str = "", quit_at: str = "") -> tuple[list[str], str, int]:
     """Do what the setup tells the user, in an interactive shell on a pty that acts like a
     terminal: paste the block and press Return; then, once the block asks (its prompt ends the
-    screen and `read -s` waits, with ICANON on and ECHO off), paste the token and press Return,
-    or press Control-C instead of Return if `interrupt`; then type CHECK, and exit. With
-    `suspend`, press Control-Z at the prompt before pasting and, if that stops the block,
-    type `fg` to resume it, as a user would.
+    screen and `read -s` waits, with ICANON on and ECHO off), paste the token and press `end`,
+    Return, Control-C or Control-D; then type CHECK, and exit. `before` is typed or pasted at the
+    prompt first, such as Control-Z and `fg` or the block once more, after which the block has to
+    ask again. With `stop_at`, press Control-Z once the screen shows that text after the token,
+    and type `fg` once the shell's prompt is back; with `quit_at`, press Control-\\ there instead.
 
     Like a real terminal, the pty wraps a paste in bracketed-paste markers only while the shell
     has turned that mode on, Return sends CR, and input goes out a little at a time while the
     screen is read. Each step waits until the shell has printed nothing for a moment and the tty
     or the screen shows the state it needs; the deadline only ends a test that would otherwise
-    hang. Returns the steps that never came, everything the screen showed and the shell's wait
-    status. Adapted from skill.activecampaign's tests/test_setup.py (pull request 72)."""
+    hang, and then the terminal's foreground job is killed with the shell. Returns the steps
+    that never came, everything the screen showed and the shell's wait status. Adapted from
+    skill.activecampaign's tests/test_setup.py (pull request 72)."""
     import pty
     import termios
 
@@ -232,16 +191,23 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
         if not (paste("paste the block", block) and settle("pasted block", lambda: True)
                 and send("Return after the block", b"\r") and settle("token prompt", asked)):
             return
-        # If Control-Z stopped the block, the shell's prompt is back and the user types fg.
-        if suspend and not (send("Control-Z", CONTROL_Z)
-                            and settle("after Control-Z", lambda: True)
-                            and (asked() or (send("type fg", b"fg\r")
-                                             and settle("after fg", lambda: True)))):
+        if before and not (paste("before the token", before)
+                           and settle("token prompt again", asked)):
             return
-        if not paste("paste the token", value):
+        if not (paste("paste the token", value) and send("after the token", end)):
             return
-        if not send("Control-C" if interrupt else "Return after the token",
-                    CONTROL_C if interrupt else b"\r"):
+        # bash's read takes a Control-D after a paste as the end of the line, and only a second
+        # one as the end of the input; zsh's read ends at the first.
+        if end == CONTROL_D and not (settle("after Control-D", lambda: True)
+                                     and (not asked() or send("Control-D again", CONTROL_D))):
+            return
+        if stop_at and not (settle(stop_at, lambda: stop_at.encode() in screen)
+                            and send("Control-Z after the read", CONTROL_Z)
+                            and settle("line editor after Control-Z", editing)
+                            and send("type fg", b"fg\r")):
+            return
+        if quit_at and not (settle(quit_at, lambda: quit_at.encode() in screen)
+                            and send("Control-\\ after the read", CONTROL_BACKSLASH)):
             return
         if not (settle("line editor after the block", editing)
                 and send("type the check", CHECK.encode() + b"\r")
@@ -260,49 +226,17 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
         missed.append("the test itself failed")
         raise
     finally:
-        with contextlib.suppress(ProcessLookupError):
-            if missed:
+        if missed:
+            # A block that hangs, as zsh's did after Control-Z, is the terminal's foreground job
+            # (none once the shell has closed the terminal; killpg(0) would kill this test run too).
+            with contextlib.suppress(OSError):
+                if 0 < (group := os.tcgetpgrp(fd)) != os.getpgrp():
+                    os.killpg(group, signal.SIGKILL)
+            with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGKILL)
         status = os.waitpid(pid, 0)[1]
         os.close(fd)
     return missed, screen.decode("utf-8", "replace"), status
-
-
-def _pty_variants(case: unittest.TestCase) -> dict[str, tuple[str, list[str], str]]:
-    """bash without bracketed paste, as macOS's bash 3.2 runs, also with a DEBUG trap under set -T
-    or extdebug; where installed, zsh with and without bracketed paste and zsh with POSIX_JOBS,
-    which leaves job control on in the block; each starting from umask 022 so that CHECK shows
-    whether the block's umask 077 stayed behind."""
-    history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY; umask 022"
-    shells = _shells()
-    case.assertIn("bash", shells)
-    # bash 5 turns bracketed paste on; off, it runs pasted lines one at a time as macOS's bash
-    # 3.2 does, which ignores the setting.
-    bash_prelude = "umask 022; bind 'set enable-bracketed-paste off' 2>/dev/null"
-    variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], bash_prelude)}
-    # functrace or extdebug with a DEBUG trap, as bash-preexec can set them: the block inherits the
-    # trap, which in bash 5.1 and 5.2 gives the terminal back to the shell after `mkdir` and
-    # `chmod`; bash 3.2 and 5.3 keep it, so there these variants pass without the line too.
-    for name, option in (("functrace", "set -T"), ("extdebug", "shopt -s extdebug")):
-        variants[f"bash, {name} and a DEBUG trap"] = (
-            "bash", ["--noprofile", "--norc", "-i"], f"{bash_prelude}; {option}; trap ': dbg' DEBUG"
-        )
-    if "zsh" in shells:
-        variants["zsh, bracketed paste"] = ("zsh", ["-f", "-i"], history_on)
-        variants["zsh, no bracketed paste"] = (
-            "zsh", ["-f", "-i"], history_on + "; unset zle_bracketed_paste"
-        )
-        variants["zsh, POSIX_JOBS"] = (
-            "zsh", ["-f", "-i"], history_on + "; setopt POSIX_JOBS"
-        )
-    return variants
-
-
-def _terminal(home: str) -> dict[str, str]:
-    return {
-        "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "LANG": "C",
-        "PS1": "$ ", "HISTFILE": str(Path(home, "history")),
-    }
 
 
 class UserTerminalTests(unittest.TestCase):
@@ -313,70 +247,117 @@ class UserTerminalTests(unittest.TestCase):
         # while zsh with bracketed paste (the macOS default) waits for it. The parentheses and the
         # loop that asks again after an empty line keep the token out of the prompt in every case,
         # with LF or CR line breaks (terminals paste CR) and with or without the last one, and the
-        # subshell leaves neither the token nor its umask in the shell. The block ignores Control-Z
-        # at the prompt: stopped there and resumed with `fg`, it would show the token as it is
-        # pasted. Fake token only.
+        # subshell leaves neither the token nor its umask in the shell, nor the token in any file
+        # but the saved one (see _pty_variants). The block ignores Control-Z at the prompt: stopped
+        # there and resumed with `fg`, it would show the token as it is pasted. Fake token only.
         shells = _shells()
         for name, (shell, options, prelude) in _pty_variants(self).items():
-            for breaks, ending, suspend in (("\n", "\n", False), ("\n", "", False),
-                                            ("\r", "\r", False), ("\r", "", False),
-                                            ("\n", "\n", True)):
-                label = (name, repr(breaks), repr(ending), "Control-Z" if suspend else "")
+            # The last two press Control-Z at the prompt and type `fg`, or paste the block
+            # once more, before the token.
+            for breaks, ending, before in (("\n", "\n", ""), ("\n", "", ""), ("\r", "\r", ""),
+                                           ("\r", "", ""), ("\n", "\n", "\x1afg\r"),
+                                           ("\r", "", "again")):
+                block = breaks.join(KEY_LINES) + ending
+                label = (name, repr(breaks), repr(ending), repr(before))
                 with tempfile.TemporaryDirectory() as home:
                     missed, screen, status = _paste_on_a_pty(
-                        [shells[shell][0], *options], _terminal(home), prelude,
-                        breaks.join(KEY_LINES) + ending, _VALID, suspend=suspend,
+                        [shells[shell][0], *options], _terminal(home), prelude, block, _VALID,
+                        before=block + "\r" if before == "again" else before,
                     )
                     self.assertEqual(missed, [], (label, screen))
                     self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, label)
                     self.assertNotIn(_VALID, screen, label)
                     self.assertNotRegex(screen, r"Stopped|suspended", label)
-                    # Printed lines only; the terminal wraps the echo of the block itself.
-                    self.assertNotRegex(screen, r"(?m)^Unexpected characters",
-                                        label)
                     self.assertIn(CLEAN, screen, label)
-                    recorded = Path(home, "history").read_text(encoding="utf-8",
-                                                               errors="replace")
+                    recorded = Path(home, "history").read_text(encoding="utf-8", errors="replace")
                     self.assertIn("read -rs MD_TOKEN", recorded, label)
                     self.assertNotIn(_VALID, recorded, label)
                     key_file = Path(home, ".config", "brane-monday", "monday.curl")
-                    self.assertEqual(key_file.read_text(encoding="utf-8"), _header(_VALID),
-                                     label)
+                    self.assertEqual(key_file.read_text(encoding="utf-8"), _header(_VALID), label)
                     self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
+                    self.assertEqual([path for path in Path(home).rglob("*") if path.is_file()
+                                      and _VALID.encode() in path.read_bytes()], [key_file], label)
+                    self.assertEqual(Path(home, "dbg").is_file(), "DEBUG" in name, label)
 
-    def test_control_c_after_pasting_the_token_leaves_nothing_behind(self) -> None:
+    def test_control_c_or_d_after_pasting_the_token_leaves_nothing_behind(self) -> None:
         # Control-C instead of Return: the terminal drops the pasted token, and the subshell ends.
-        # bash and zsh skip the rest of a brace group after Control-C, so braces would have left
-        # the umask changed and an empty MD_TOKEN set. Fake token only.
+        # bash and zsh skip the rest of a brace group after Control-C, so braces would have left the
+        # umask changed and an empty MD_TOKEN set. Control-D instead of Return ends the read, in
+        # bash only at a second Control-D (see _paste_on_a_pty), and the loop drops what was pasted,
+        # so nothing is saved either, as the block then says, on a line of its own; the echo of the
+        # pasted block shows those words in the middle of a line. Fake token only.
+        shells = _shells()
+        for name, (shell, options, prelude) in _pty_variants(self).items():
+            for end in (CONTROL_C, CONTROL_D):
+                label = (name, repr(end))
+                with tempfile.TemporaryDirectory() as home:
+                    missed, screen, status = _paste_on_a_pty(
+                        [shells[shell][0], *options], _terminal(home), prelude,
+                        "\n".join(KEY_LINES) + "\n", _VALID, end=end,
+                    )
+                    self.assertEqual(missed, [], (label, screen))
+                    self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, label)
+                    self.assertIn(CLEAN, screen, label)
+                    self.assertIs(_ENDED.replace("\n", "\r\n") in screen, end == CONTROL_D, label)
+                    self.assertNotIn(_VALID, screen, label)
+                    self.assertNotIn(_VALID, Path(home, "history").read_text(
+                        encoding="utf-8", errors="replace"), label)
+                    self.assertEqual(list(Path(home, ".config", "brane-monday").iterdir()), [],
+                                     label)
+
+    def test_control_z_after_the_read_stops_the_block_until_fg(self) -> None:
+        # After the loop, `trap - TSTP` lets Control-Z stop the block again: under the trap, zsh
+        # left a command that the block runs, such as `rm`, neither stopped nor finished. A stand-in
+        # for `rm` that ignores Control-Z and waits for `fg` gives the time, and only the block's
+        # shell stops (see _waiting_stand_in). Where the hard limit for core files is unlimited, the
+        # shell's soft limit is one block, so the stand-in's record shows whether the block's
+        # `ulimit -c 0` reached it (macOS starts at 0). Fake token only.
         shells = _shells()
         for name, (shell, options, prelude) in _pty_variants(self).items():
             with tempfile.TemporaryDirectory() as home:
+                Path(home, "tools").mkdir()
+                _waiting_stand_in(Path(home, "tools", "rm"), "/bin/rm")
                 missed, screen, status = _paste_on_a_pty(
-                    [shells[shell][0], *options], _terminal(home), prelude,
-                    "\n".join(KEY_LINES) + "\n", _VALID, interrupt=True,
+                    [shells[shell][0], *options],
+                    {**_terminal(home), "PATH": f"{home}/tools:/usr/bin:/bin"},
+                    prelude + _RAISE_CORE_LIMIT, "\n".join(KEY_LINES) + "\n", _VALID,
+                    stop_at=_WAITS,
                 )
                 self.assertEqual(missed, [], (name, screen))
                 self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, name)
+                self.assertRegex(screen, r"Stopped|suspended", name)
                 self.assertIn(CLEAN, screen, name)
                 self.assertNotIn(_VALID, screen, name)
-                self.assertNotIn(_VALID, Path(home, "history").read_text(encoding="utf-8",
-                                                                         errors="replace"), name)
-                self.assertEqual(list(Path(home, ".config", "brane-monday").iterdir()), [],
-                                 name)
+                key_file = Path(home, ".config", "brane-monday", "monday.curl")
+                self.assertEqual(key_file.read_text(encoding="utf-8"), _header(_VALID), name)
+                if _RAISE_CORE_LIMIT:
+                    self.assertEqual(Path(home, "limit").read_text(encoding="utf-8"), "0", name)
 
-    def test_setup_says_to_press_return_and_to_paste_the_token_only_when_asked(self) -> None:
-        # Pasting the token at the shell's prompt, before the block asks for it, would show it
-        # and keep it in the history; so both pages say to press Return after the block and to
-        # wait.
-        for path in (SETUP_MD, README_MD):
-            text = read_text(path)
-            start = text.index(TOKEN_CHECK_LINE)
-            after = normalized(text[start:text.index("\n\n", text.index("```", start) + 4)])
-            self.assertRegex(after, r"[Pp]astes? the whole block and press(es)? Return\.",
-                             path.name)
-            self.assertIn("When it asks for the token", after, path.name)
-            self.assertRegex(after, r"[Nn]ever pastes? the token before the block asks for it",
-                             path.name)
+    def test_control_backslash_after_the_read_leaves_no_core_file(self) -> None:
+        # With core files on, Control-\ while the block runs a command after the read (here a
+        # stand-in for `rm`) left a core file holding the token in the current folder; `ulimit -c 0`
+        # prevents it. Runs where core files go there, which a `sh` killed first checks; in a
+        # container, that depends on the Docker host's core_pattern (`core` on Docker Desktop).
+        pattern = Path("/proc/sys/kernel/core_pattern")
+        if (not pattern.exists() or re.match(r"\||.*/", pattern.read_text())
+                or resource.getrlimit(resource.RLIMIT_CORE)[1] != resource.RLIM_INFINITY):
+            self.skipTest("core files do not go to the current folder here")
+        on = "; ulimit -c unlimited; mkdir ~/cwd; cd ~/cwd; (sh -c 'kill -QUIT $$'; :) 2>/dev/null"
+        for name, (shell, options, prelude) in _pty_variants(self).items():
+            with tempfile.TemporaryDirectory() as home:
+                Path(home, "tools").mkdir()
+                _waiting_stand_in(Path(home, "tools", "rm"), "/bin/rm")
+                missed, screen, _ = _paste_on_a_pty(
+                    [_shells()[shell][0], *options],
+                    {**_terminal(home), "PATH": f"{home}/tools:/usr/bin:/bin"},
+                    prelude + on, "\n".join(KEY_LINES) + "\n", _VALID, quit_at=_WAITS,
+                )
+                self.assertEqual(missed, [], (name, screen))
+                self.assertNotIn("core dumped", screen, name)
+                self.assertIn(CLEAN, screen, name)
+                self.assertTrue(any(Path(home, "cwd").iterdir()), name)  # the `sh`'s core file
+                self.assertFalse([path for path in Path(home).rglob("*")
+                                  if path.is_file() and _VALID.encode() in path.read_bytes()], name)
 
     def test_an_empty_line_makes_the_token_lines_ask_again(self) -> None:
         # The Return that the user presses after pasting a block that bash 3.2 already runs
@@ -389,6 +370,16 @@ class UserTerminalTests(unittest.TestCase):
                 self.assertEqual(result.stdout, f"{TOKEN_PROMPT}\n" * 2, shell)
                 key_file = Path(home, ".config", "brane-monday", "monday.curl")
                 self.assertEqual(key_file.read_text(encoding="utf-8"), _header(_VALID), shell)
+
+    def test_a_read_that_times_out_says_that_nothing_was_saved(self) -> None:
+        # bash's TMOUT, if the user's shell sets it, ends a read that waits that many seconds; the
+        # loop then ends as after Control-D, and the block says so. The read here waits on a FIFO
+        # that the script holds open itself.
+        script = 'mkfifo "$HOME/in"; exec 0<>"$HOME/in"; TMOUT=1\n' + "\n".join(KEY_LINES)
+        with tempfile.TemporaryDirectory() as home:
+            result = _run(_shells()["bash"], script, "", home)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, f"{TOKEN_PROMPT}{_ENDED}", ""))
 
     def test_token_lines_neither_trace_nor_export_the_token(self) -> None:
         # A user's shell may trace commands (`set -x`), export every variable (`set -a`) or already
@@ -419,34 +410,35 @@ class UserTerminalTests(unittest.TestCase):
                 self.assertEqual(key_file.read_text(encoding="utf-8"), _header(_VALID), shell)
 
     def test_token_lines_save_only_a_plain_token_in_bash_and_zsh(self) -> None:
-        # Run the documented lines with fake tokens in a temporary home, without the user's
-        # startup files, in the C locale and in a UTF-8 one; nothing here runs curl or contacts
-        # monday.com.
-        script = "\n".join(KEY_LINES)
+        # Run the documented lines with fake tokens in a temporary home, without the user's startup
+        # files, in the C locale and in a UTF-8 one, and under `set -eu`, as some users' shells run;
+        # nothing here runs curl or contacts monday.com.
+        script = "set -eu\n" + "\n".join(KEY_LINES)
         shells = _shells()
         self.assertIn("bash", shells)
         for shell, command in shells.items():
             for locale in _locales():
-                for token, refusal in _TOKENS.items():
+                for token, saved in _TOKENS.items():
                     with tempfile.TemporaryDirectory() as home:
                         result = _run(command, script, token, home, locale)
                         label = (shell, locale, token)
-                        self.assertEqual((result.returncode, result.stderr), (0, ""), label)
+                        self.assertEqual(result.stderr, "", label)
                         folder = Path(home, ".config", "brane-monday")
                         self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700, label)
                         written = sorted(entry.name for entry in folder.iterdir())
                         if token.strip():
                             self.assertNotIn(token.strip(), result.stdout + result.stderr, label)
                         self.assertTrue(result.stdout.startswith(TOKEN_PROMPT), label)
-                        if refusal is not None:
-                            # The token's own Return, then, for an empty one, the prompt again
-                            # and the end of the input.
-                            self.assertIn(result.stdout,
-                                          (f"{TOKEN_PROMPT}\n{refusal}",
-                                           f"{TOKEN_PROMPT}\n{TOKEN_PROMPT}{refusal}"), label)
+                        if not saved:
+                            # The token's own Return, then the prompt again, and the end of the
+                            # input, after which the block saves nothing, says so and ends with
+                            # status 0, which keeps a shell with errexit open.
+                            self.assertEqual((result.returncode, result.stdout),
+                                             (0, f"{TOKEN_PROMPT}\n{TOKEN_PROMPT}{_ENDED}"), label)
                             self.assertEqual(written, [], label)
                             continue
-                        self.assertEqual(result.stdout, f"{TOKEN_PROMPT}\n", label)
+                        self.assertEqual((result.returncode, result.stdout),
+                                         (0, f"{TOKEN_PROMPT}\n"), label)
                         self.assertEqual(written, ["monday.curl"], label)
                         key_file = folder / "monday.curl"
                         self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
@@ -458,7 +450,7 @@ class UserTerminalTests(unittest.TestCase):
         # at least one shell and locale here (bash 3.2 under a UTF-8 locale on macOS); where no
         # shell does, this check has nothing to show and is skipped.
         ranged = "\n".join(line.replace(TOKEN_CHARACTERS, "A-Za-z0-9._-") for line in KEY_LINES)
-        accented = "t\xe9st"
+        accented = "t\xe9st" + "c" * 16
         results = []
         for command in _shells().values():
             for locale in _locales():
@@ -471,10 +463,11 @@ class UserTerminalTests(unittest.TestCase):
         self.assertFalse(all(results))
 
     def test_token_lines_replace_an_old_file_or_a_link_even_under_noclobber(self) -> None:
-        # An old file may be read-only or a link to a file elsewhere, such as in a synced folder
-        # of dotfiles, and some users set noclobber. A folder in the file's place stops the lines
-        # with an error before anything is written or its mode changes. Fake token only.
-        script = "set -o noclobber\n" + "\n".join(KEY_LINES)
+        # An old file may be read-only or a link to a file elsewhere, such as in a synced folder of
+        # dotfiles, and some users set noclobber or have an alias or a function named `rm`, which
+        # `command` skips. A folder in the file's place stops the lines with an error before
+        # anything is written or its mode changes. Fake token only.
+        script = "set -o noclobber; rm() { touch ~/called; }\n" + "\n".join(KEY_LINES)
         for shell, command in _shells().items():
             for existing in ("file", "read-only file", "link", "folder"):
                 with tempfile.TemporaryDirectory() as home:
@@ -492,6 +485,7 @@ class UserTerminalTests(unittest.TestCase):
                         target.chmod(0o400 if existing == "read-only file" else 0o644)
                     result = _run(command, script, _VALID, home)
                     label = (shell, existing)
+                    self.assertFalse(Path(home, "called").exists(), label)
                     self.assertNotIn(_VALID, result.stdout + result.stderr, label)
                     if existing == "folder":
                         self.assertNotEqual(result.returncode, 0, label)
@@ -505,24 +499,6 @@ class UserTerminalTests(unittest.TestCase):
                     self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600, label)
                     if existing == "link":
                         self.assertEqual(elsewhere.read_text(encoding="utf-8"), "old\n", label)
-
-    def test_user_lines_are_the_documented_setup_only(self) -> None:
-        self.assertEqual(set(sh_lines(SETUP_MD)), set(USER_TERMINAL_LINES))
-        self.assertEqual(set(sh_lines(README_MD)), USER_TERMINAL_LINES | INSTALL_LINES)
-        for path in DOCUMENTS:
-            if path not in (SETUP_MD, README_MD):
-                self.assertFalse(
-                    set(sh_lines(path)) & USER_TERMINAL_LINES, f"{path.name} repeats setup lines"
-                )
-        for path in (SETUP_MD, README_MD):
-            for line in sh_lines(path):
-                self.assertNotRegex(
-                    line.replace("command -v", "command").replace("read -rs", "read"),
-                    r"(^| )-[kvoLdFGX]( |$)|--insecure|--trace|--data|MONDAY_API_TOKEN|MONDAY_TOKEN"
-                    r"|\becho\b|\bexport MD|\bsudo\b|\bcat\b|history|Idempotency-Key|Bearer"
-                    r"|\bey[J]",
-                    (path.name, line),
-                )
 
     def test_token_is_read_hidden_checked_and_written_by_the_shell_itself(self) -> None:
         for path in (SETUP_MD, README_MD):
@@ -538,40 +514,49 @@ class UserTerminalTests(unittest.TestCase):
         # POSIX_JOBS leaves job control on in the block and would refuse the trap. `trap - DEBUG`
         # then drops an inherited DEBUG trap: under functrace or extdebug, bash runs it in the
         # block, where bash 5.1 and 5.2 give the terminal back to the user's shell after `mkdir` and
-        # `chmod`.
-        self.assertEqual(KEY_LINES[2], "set +m; trap '' TSTP; trap - DEBUG")
-        self.assertEqual(KEY_LINES[5:7], (
-            "umask 077",
-            f'MD_TOKEN=; while [ -z "$MD_TOKEN" ]; do printf \'{TOKEN_PROMPT}\'; '
-            "read -rs MD_TOKEN || break; printf '\\n'; done",
-        ))
+        # `chmod`. `ulimit -c 0` turns off core files, which would hold the token.
+        self.assertEqual(KEY_LINES[2], "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0")
+        self.assertEqual(KEY_LINES[5:8], ("umask 077", TOKEN_CHECK_LINE, "trap - TSTP"))
         # The loop names what it waits for, says that nothing will show, and asks again after an
-        # empty line, such as the Return pressed after a block that bash 3.2 is already running.
+        # empty line, such as the Return pressed after a block that bash 3.2 is already running, and
+        # after anything that cannot be the token: `fg` typed after Control-Z, or a line of the
+        # block pasted once more, would else be saved, and the token pasted next would run as a
+        # command. Control-D empties the token and ends the loop.
         self.assertEqual(TOKEN_PROMPT, "monday.com API token (hidden), then Return: ")
-        self.assertEqual(KEY_LINES[7], TOKEN_CHECK_LINE)
-        # The file is written only when every character is an ASCII letter, a digit, `.`, `_` or
-        # `-`, so that the token cannot break the quoted header line; printf is a shell builtin in
-        # zsh and bash, so the token reaches no program's argv, and the file holds exactly the one
-        # header line that curl reads with -K: no Bearer and no version line. The letters are
-        # listed one by one, never as a range that a locale can widen; the hyphen comes last.
-        words = shlex.split(TOKEN_CHECK_LINE)
-        self.assertEqual(words[:4], ["case", "$MD_TOKEN", "in", f"|*[^{TOKEN_CHARACTERS}]*)"])
-        self.assertEqual(TOKEN_CHARACTERS,
-                         string.ascii_uppercase + string.ascii_lowercase + string.digits + "._-")
-        self.assertNotRegex(words[3], r"[A-Za-z0-9.]-[A-Za-z0-9._]")
-        # `rm -f` removes an old file or a link in its place first, `>|` writes even under
-        # noclobber, and chmod runs only after a write.
-        self.assertEqual(words[-16:], ["*)", "rm", "-f", CONFIG_FILE, "&&", "printf",
-                                       'header = "Authorization: %s"\\n', "$MD_TOKEN", ">|",
-                                       CONFIG_FILE, "&&", "chmod", "600", CONFIG_FILE, ";;",
-                                       "esac"])
-        self.assertEqual(TOKEN_CHECK_LINE.count(" >| "), 1)
-        self.assertNotIn(" > ", TOKEN_CHECK_LINE)
-        self.assertLess(TOKEN_CHECK_LINE.index("Unexpected"), TOKEN_CHECK_LINE.index(" rm -f "))
-        self.assertNotIn("!", TOKEN_CHECK_LINE)  # no history expansion in an interactive shell
-        for text in ("Bearer", "API-Version", "echo"):
-            self.assertNotIn(text, TOKEN_CHECK_LINE)
-        self.assertEqual(KEY_LINES[8:], (")",))
+        self.assertEqual(
+            TOKEN_CHECK_LINE,
+            f'MD_TOKEN=; while [ -z "$MD_TOKEN" ]; do printf \'{TOKEN_PROMPT}\'; '
+            "read -rs MD_TOKEN || { MD_TOKEN=; break; }; printf '\\n'; "
+            f'case "$MD_TOKEN" in *[^{TOKEN_CHARACTERS}]*) MD_TOKEN= ;; '
+            + "?" * TOKEN_MIN_LENGTH + "*) ;; *) MD_TOKEN= ;; esac; done",
+        )
+        # A token has at least 16 ASCII letters, digits, `.`, `_` and `-`, so that it cannot break
+        # the quoted header line, and a shorter word, such as `fg`, is no token. The letters are
+        # listed one by one, never as a range that a locale can widen, the hyphen comes last, and
+        # `[^` stands where `[!` would start history expansion in an interactive shell.
+        self.assertEqual((TOKEN_CHARACTERS, TOKEN_MIN_LENGTH), (
+            string.ascii_uppercase + string.ascii_lowercase + string.digits + "._-", 16))
+        # Under `trap '' TSTP`, zsh left a command such as `rm` neither stopped nor finished after
+        # Control-Z; `trap - TSTP` after the loop lets Control-Z stop the block again.
+        # A loop that ends without a token, after Control-D or once bash's TMOUT has ended the read,
+        # says so: after a silent end, the user could paste the token at the shell's prompt.
+        self.assertEqual(KEY_LINES[8], "[ -n \"$MD_TOKEN\" ] || printf '\\nNothing was saved.\\n'")
+        # The file is written only with a token, and without one the line ends with status 0, which
+        # keeps a shell with errexit open; printf is a shell builtin in zsh and bash, so the token
+        # reaches no program's argv, and the file holds exactly the one header line that curl reads
+        # with -K: no Bearer and no version line. `command rm -f` removes an old file or a link in
+        # its place first, past an alias or a function named rm, `>|` writes even under noclobber,
+        # and chmod runs only after a write.
+        self.assertEqual(shlex.split(KEY_LINES[9]),
+                         ["[", "-z", "$MD_TOKEN", "]", "||", "{", "command", "rm", "-f",
+                          CONFIG_FILE, "&&", "printf", 'header = "Authorization: %s"\\n',
+                          "$MD_TOKEN", ">|", CONFIG_FILE, "&&", "chmod", "600", CONFIG_FILE + ";",
+                          "}"])
+        block = "\n".join(KEY_LINES)
+        self.assertNotIn("!", block)  # no history expansion in an interactive shell
+        for text in (" > ", "echo", "Bearer", "API-Version"):
+            self.assertNotIn(text, block)
+        self.assertEqual(KEY_LINES[10:], (")",))
         self.assertEqual(KEY_LINES[3:5], (f"mkdir -p -m 700 {CONFIG_HOME}",
                                           f"chmod 700 {CONFIG_HOME}"))
         # No `unset` at the end: the token ends with the subshell.
@@ -665,12 +650,17 @@ class SetupStepsTests(unittest.TestCase):
                 "`CURL_HOME` does not matter",
                 "`umask 077`",
                 "`read -rs`",
-                "`case` line writes the file only when the token holds nothing but letters, "
+                "`case` in the loop keeps the token only when it holds nothing but letters, "
                 "digits, `.`, `_` and `-`",
                 "(that every monday.com token passes this check is not verified)",
-                "(when replacing a token, the old file stays as it was)",
+                "Control-D at the prompt leaves an old file as it was",
                 "`printf` is built into the shell",
-                "`rm -f` first removes an old file, or a symbolic link in its place",
+                "`command rm -f` first removes an old file, or a symbolic link in its place",
+                "`command` skips an alias or a function named `rm`",
+                "Control-C, not Return, to drop it (Control-U would keep it in the shell's",
+                "in ksh, `read -rs` would show the token and save it in the shell history",
+                "`bg` instead of `fg`, the block can spin in the background until",
+                "`kill` with its job number",
                 "never written through that link",
                 "`>|` writes the new file even when",
                 "`noclobber` option is set",
@@ -681,12 +671,26 @@ class SetupStepsTests(unittest.TestCase):
                 "subshell",
                 "Control-C",
                 "`set +x +a`",
-                "`set +m; trap '' TSTP; trap - DEBUG`",
+                "`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`",
                 "`POSIX_JOBS`",
                 "`functrace`",
                 "`extdebug`",
                 "Control-Z",
                 "asks again after an empty line",
+                "`fg` typed after Control-Z",
+                "a line of the block pasted a second time",
+                "At the prompt, Control-Z does nothing, and Control-C cancels",
+                "the trap has no effect once",
+                "naming TSTP, a known limit",
+                "`trap - TSTP` after the loop lets Control-Z stop the block again",
+                "`ulimit -c 0` turns off core files for the block",
+                "a race in zsh itself",
+                "If the block prints \"Nothing was saved.\", it has ended without a",
+                "a bash that sets `TMOUT`",
+                "the line after `trap - TSTP` says \"Nothing was saved.\"",
+                "Control-D on an empty line ends it",
+                "`nocasematch` option set, the check also lets through",
+                "and has at least 16 characters",
                 "listed one by one",
                 "no `Bearer`",
                 "no `API-Version` line",
@@ -707,6 +711,9 @@ class SetupStepsTests(unittest.TestCase):
                 "Deleting the key file alone does not end the token.",
             ):
                 self.assertIn(phrase, normal, phrase)
+        # setup.md also says that the block keeps a shell with errexit open.
+        self.assertIn("the block ends with status 0, which keeps a shell with `errexit` "
+                      "on open", normalized(setup))
 
     def test_setup_is_written_for_the_user_in_the_third_person(self) -> None:
         prose = _prose(read_text(SETUP_MD))
