@@ -7,9 +7,15 @@ has to change this file, policy.py, the documents and AGENTS.md together.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
+import resource
+import shutil
+import subprocess
+import sys
 import unicodedata
+import unittest
 from collections import Counter
 from pathlib import Path
 
@@ -185,23 +191,56 @@ ENV_LINE = (
     "env | grep -oiE "
     "'^(https?_proxy|all_proxy|no_proxy|ssl_cert_file|ssl_cert_dir|curl_ca_bundle)='"
 )
-# The token's character check: a token with `"`, `\` or a space would break the quoted header
-# line, so nothing is written unless every character is a letter, a digit, `.`, `_` or `-`.
+# The token's character check: a token with `"`, `\` or a space would break the quoted header line,
+# so the loop keeps the token only if every character is an ASCII letter, a digit, `.`, `_` or `-`.
+# The letters are listed one by one: under bash 3.2 and a UTF-8 locale a range such as A-Z also
+# matches accented letters. The hyphen comes last, so it stands for itself.
+TOKEN_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+# What the token lines show when they wait for the token.
+TOKEN_PROMPT = "monday.com API token (hidden), then Return: "
+# The shortest value that the loop keeps: a shorter word, such as `fg`, is no token.
+TOKEN_MIN_LENGTH = 16
 TOKEN_CHECK_LINE = (
-    "case \"$MD_TOKEN\" in ''|*[^A-Za-z0-9._-]*) printf 'Unexpected characters: nothing was "
-    "saved.\\n' ;; *) printf 'header = \"Authorization: %s\"\\n' \"$MD_TOKEN\" > "
-    f"{CONFIG_FILE} ;; esac"
+    f'MD_TOKEN=; while [ -z "$MD_TOKEN" ]; do printf \'{TOKEN_PROMPT}\'; '
+    "read -rs MD_TOKEN || { MD_TOKEN=; break; }; printf '\\n'; "
+    f'case "$MD_TOKEN" in *[^{TOKEN_CHARACTERS}]*) MD_TOKEN= ;; '
+    + "?" * TOKEN_MIN_LENGTH + "*) ;; *) MD_TOKEN= ;; esac; done"
 )
-# Written in one block, in this order: the token is read without echo and written by the
-# shell's own printf, so it is in no command line, no history and no other process's argv.
+# Written in one block, in this order. The parentheses make the shell read the whole pasted block
+# before it runs any line, so `read -rs` waits for the token even in a shell that runs pasted lines
+# one at a time (macOS's bash 3.2), and make the block a subshell, so the token and the umask end
+# with it however it ends. Its first line turns off tracing and exporting and drops the name, for
+# the block only. Its second turns off job control in the block and makes it ignore Control-Z:
+# stopped at the prompt and resumed with `fg`, it would show the token as it is pasted, and with job
+# control on, as zsh with POSIX_JOBS leaves it, zsh would refuse the trap. It also drops a DEBUG
+# trap inherited from a bash with functrace or extdebug, which in bash 5.1 and 5.2 gives the
+# terminal back to the user's shell after `mkdir` and `chmod`, so the block still asks but stops in
+# `read -rs`, and a token pasted then goes to the user's shell. Its `ulimit -c 0` keeps the block
+# and its commands from leaving a core file, which would hold the token. The token is read in a loop
+# that shows its prompt and asks again after an empty line, so the Return that the user presses
+# after pasting the block is harmless whether or not the shell is already running it, and after
+# anything that cannot be the token, such as `fg` typed after Control-Z or a line of the block
+# pasted a second time, after which the token pasted next would run as a command. `trap - TSTP`
+# after the loop lets Control-Z stop the block again (under the trap, zsh hung after Control-Z
+# during `rm`), the next line says that nothing was saved if the loop ended without a token, and the
+# last line writes the file only when a token was entered and otherwise ends with status 0, which
+# keeps a shell with errexit open; `command` skips an alias or a function named rm. The token is
+# read without echo and written by the shell's own printf, so it is in no command line, no history
+# and no other process's argv.
 KEY_LINES = (
+    "(",
+    "set +x +a; unset MD_TOKEN",
+    "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    "read -rs MD_TOKEN",
     TOKEN_CHECK_LINE,
-    "unset MD_TOKEN",
-    f"chmod 600 {CONFIG_FILE}",
+    "trap - TSTP",
+    "[ -n \"$MD_TOKEN\" ] || printf '\\nNothing was saved.\\n'",
+    f'[ -z "$MD_TOKEN" ] || {{ command rm -f {CONFIG_FILE} && '
+    f'printf \'header = "Authorization: %s"\\n\' "$MD_TOKEN" >| {CONFIG_FILE} && '
+    f"chmod 600 {CONFIG_FILE}; }}",
+    ")",
 )
 USER_TERMINAL_LINES = frozenset(
     {
@@ -414,10 +453,12 @@ _KEY_SPAN = re.compile(r'`"?([A-Za-z_][A-Za-z0-9_-]*)"?`')
 def forbidden_mentions(text: str) -> Counter:
     """Count forbidden curl options, paths, hosts, schemes and GraphQL names outside fences.
 
-    `command -v` and `read -rs` are shell commands the user runs in their own terminal, not
-    curl options.
+    `command -v`, `read -rs`, `rm -f` and `ulimit -c` are shell commands the user runs in their
+    own terminal, not curl options.
     """
-    prose = _FENCE.sub("", text).replace("command -v", "command").replace("read -rs", "read")
+    prose = _FENCE.sub("", text)
+    for command in ("command -v", "read -rs", "rm -f", "ulimit -c"):
+        prose = re.sub(rf"\b{re.escape(command)}\b", command.split()[0], prose)
     counted: Counter = Counter()
     for option in _OPTION.findall(prose):
         if option not in ALLOWED_OPTIONS and not _FILE_MODE.fullmatch(option):
@@ -431,3 +472,130 @@ def forbidden_mentions(text: str) -> Counter:
         if key in FORBIDDEN_KEYS:
             counted["`" + key + "`"] += 1
     return counted
+
+
+# The shells and the terminal that the setup tests run the user's lines in.
+@functools.cache
+def _locales() -> tuple[str, ...]:
+    """C and a UTF-8 locale that bash accepts here: en_US.UTF-8, as on macOS, or else C.UTF-8,
+    as in a python:3.14-slim container, which has no en_US.UTF-8."""
+    for name in ("en_US.UTF-8", "C.UTF-8"):
+        probe = subprocess.run(
+            [shutil.which("bash") or "bash", "--noprofile", "--norc", "-c", ":"],
+            env={"PATH": "/usr/bin:/bin", "LANG": name, "LC_ALL": name},
+            capture_output=True, text=True, check=False,
+        )
+        if probe.returncode == 0 and not probe.stderr:
+            return ("C", name)
+    return ("C",)
+
+
+def _shells() -> dict[str, list[str]]:
+    """bash, and zsh where it is installed, each without the user's startup files."""
+    shells = {}
+    for name, options in (("bash", ["--noprofile", "--norc", "-c"]), ("zsh", ["-f", "-c"])):
+        program = shutil.which(name)
+        if program:
+            shells[name] = [program, *options]
+    return shells
+
+
+def _pty_variants(case: unittest.TestCase) -> dict[str, tuple[str, list[str], str]]:
+    """bash without bracketed paste, as macOS's bash 3.2 runs, also with a DEBUG trap under set -T
+    or extdebug, and with it on where bash is 4.4 or later; where installed, zsh with and without
+    bracketed paste and zsh with POSIX_JOBS, which leaves job control on in the block; each starting
+    from umask 022 so that CHECK shows whether the block's umask 077 stayed behind."""
+    history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY; umask 022"
+    shells = _shells()
+    case.assertIn("bash", shells)
+    # bash 5 turns bracketed paste on; off, it runs pasted lines one at a time as macOS's bash
+    # 3.2 does, which ignores the setting.
+    bash_prelude = "umask 022; bind 'set enable-bracketed-paste off' 2>/dev/null"
+    variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], bash_prelude)}
+    # functrace or extdebug with a DEBUG trap, as bash-preexec can set them: the block inherits the
+    # trap (not with extdebug alone in bash 3.2), which in bash 5.1 and 5.2 gives the terminal back
+    # to the shell after `mkdir` and `chmod`, and in any bash sees the token in $_ once saved.
+    for name, option in (("functrace", "set -T"), ("extdebug", "shopt -s extdebug")):
+        debug = f"{bash_prelude}; {option}; trap 'echo \"$_\" >>~/dbg' DEBUG"
+        variants[f"bash, {name} and a DEBUG trap"] = ("bash", variants["bash"][1], debug)
+    # One variant keeps bracketed paste on where bash has it (4.4 and later; default from 5.1).
+    version = subprocess.run([shells["bash"][0], "--noprofile", "--norc", "-c",
+                              'echo "${BASH_VERSINFO[@]:0:2}"'], capture_output=True, text=True,
+                             check=False).stdout.split()
+    if tuple(int(part) for part in version if part.isdigit()) >= (4, 4):
+        variants["bash, bracketed paste"] = ("bash", ["--noprofile", "--norc", "-i"],
+                                             "umask 022; bind 'set enable-bracketed-paste on'")
+    if "zsh" in shells:
+        variants["zsh, bracketed paste"] = ("zsh", ["-f", "-i"], history_on)
+        variants["zsh, no bracketed paste"] = (
+            "zsh", ["-f", "-i"], history_on + "; unset zle_bracketed_paste"
+        )
+        variants["zsh, POSIX_JOBS"] = (
+            "zsh", ["-f", "-i"], history_on + "; setopt POSIX_JOBS"
+        )
+    return variants
+
+
+def _terminal(home: str) -> dict[str, str]:
+    return {
+        "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "LANG": "C",
+        "PS1": "$ ", "HISTFILE": str(Path(home, "history")),
+    }
+
+
+# Shown by a stand-in that ignores Control-Z and waits until `fg` resumes it.
+_WAITS = "stand-in waits for Control-Z"
+_HARD_CORE = resource.getrlimit(resource.RLIMIT_CORE)[1]
+_RAISE_CORE_LIMIT = "; ulimit -S -c 1" if _HARD_CORE == resource.RLIM_INFINITY else ""
+
+
+def _waiting_stand_in(path: Path, *command: str) -> None:
+    """Write a stand-in that shows _WAITS, ignores Control-Z and waits until `fg` resumes the job
+    (at most 10 seconds), then runs `command` with its own arguments and Control-Z at its default.
+    It is Python, which starts no other process while it waits. Only the block's shell stops: when
+    a zsh 5.9 subshell and its child both stop, `fg` now and then resumes the subshell first, which
+    then takes the child for stopped and spins without reaping it, with or without the block's
+    traps (a race in zsh; Control-C ends it). It leaves no core file: Control-\\ reaches it too,
+    and of two dumps to `core` at once one can fail, which could be the one the test looks for.
+    It first records the soft limit for core files that it inherits, in ~/limit."""
+    path.write_text(
+        f"#!{sys.executable}\nimport os, resource, signal, sys, time\nresumed = []\n"
+        "limit = resource.getrlimit(resource.RLIMIT_CORE)[0]\n"
+        "open(os.path.expanduser('~/limit'), 'w').write(str(limit))\n"
+        "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
+        "signal.signal(signal.SIGTSTP, signal.SIG_IGN)\n"
+        "signal.signal(signal.SIGCONT, lambda *_: resumed.append(1))\n"
+        f"print({_WAITS!r}, file=sys.stderr, flush=True)\n"
+        "deadline = time.monotonic() + 10\n"
+        "while not resumed and time.monotonic() < deadline:\n    time.sleep(0.05)\n"
+        "signal.signal(signal.SIGTSTP, signal.SIG_DFL)\n"
+        f"os.execv({command[0]!r}, [*{list(command)!r}, *sys.argv[1:]])\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+
+
+# The setup tests' helpers: a page's prose and setup message, a run of the user's lines
+# in a shell, and the line that they write to the key file.
+def _prose(text: str) -> str:
+    return normalized(_FENCE.sub("", text))
+
+
+def _setup_message(path) -> list[str]:
+    return [
+        block
+        for block in fenced_blocks(read_text(path), "text")
+        if block.startswith("monday.com setup")
+    ]
+
+
+def _run(command: list[str], script: str, token: str, home: str, locale: str = "C"):
+    environment = {"HOME": home, "PATH": "/usr/bin:/bin", "LANG": locale, "LC_ALL": locale}
+    return subprocess.run(
+        [*command, script], input=token + "\n", capture_output=True, text=True,
+        env=environment, cwd=home, timeout=30, check=False,
+    )
+
+
+def _header(token: str) -> str:
+    return 'header = "Authorization: ' + token + '"\n'
