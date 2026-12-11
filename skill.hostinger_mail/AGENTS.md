@@ -255,18 +255,21 @@ and described how search matches.
   shows the words too. Reviews later that day found more. The last line ran
   its commands after `&&`, so a block that ended without a token ended with
   status 1, which closes a shell that has `errexit` on; they now run in a
-  group after `||`, so the block ends with status 0 then and still fails when
-  the file cannot be written. The group calls `command rm`, which skips an
-  alias or a function named `rm` that might leave an old file or a link in
-  place. A token pasted without Return before bash's `TMOUT` ended the read
-  stays on the shell's command line, shown, where Return would run it and keep
-  it in the history (checked on a pty with bash 3.2 and 5.2 and a fake token;
-  zsh is not affected), so the README and setup.md tell the user to drop it
-  with Control-C, not Return, and to paste the block again: Control-U would
-  keep it in bash's kill ring, from which Control-Y brings it back, even
-  prompts later, and Return then runs it into the history (checked the same
-  way). Giving `read` a timeout of its own would keep `TMOUT` from ending it,
-  but `TMOUT` is an idle-logout control that an administrator sets, often
+  group after `||`, so a block that reaches that line without a token ends
+  with status 0 and still fails when the file cannot be written (under
+  `errexit`, a failing `mkdir` or `chmod`, as when `~/.config` is a file,
+  still ends the block with status 1 before it asks; checked with bash 3.2 and
+  zsh 5.9). The group calls `command rm`, which skips an alias or a function
+  named `rm` that might leave an old file or a link in place. A token pasted
+  without Return before bash's `TMOUT` ended the read stays on the shell's
+  command line, shown, where Return would run it and keep it in the history
+  (checked on a pty with bash 3.2 and 5.2 and a fake token; zsh is not
+  affected), so the README and setup.md tell the user to drop it with
+  Control-C, not Return, and to paste the block again: Control-U would keep it
+  in bash's kill ring, from which Control-Y brings it back, even prompts
+  later, and Return then runs it into the history (checked the same way).
+  Giving `read` a timeout of its own would keep `TMOUT` from ending it, but
+  `TMOUT` is an idle-logout control that an administrator sets, often
   read-only, and a terminal left at the hidden prompt for that long, where
   Control-C gives a live shell, is what it exists to prevent, so the block
   leaves it alone. In ksh, `read -rs` shows the line and saves it in the
