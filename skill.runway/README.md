@@ -29,7 +29,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.2.0, written against curl 8.7.1 and Runway's
+Status: R&D candidate 0.2.1, written against curl 8.7.1 and Runway's
 developer API version 2024-11-06. It has not been run against the live
 Runway API; see [Limits](#limits-and-unverified-items).
 
@@ -194,33 +194,89 @@ variables can contain passwords: never paste them into a conversation.
 ### 5. Save the key in a curl configuration file
 
 ```sh
+(
+set +x +a; unset RW_KEY
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 mkdir -p -m 700 ~/.config/brane-runway
 chmod 700 ~/.config/brane-runway
 umask 077
-read -rs RW_KEY
-case "${#RW_KEY} $RW_KEY" in "132 key_"*[^0123456789abcdef]*) printf 'Unexpected characters: nothing was saved.\n' ;; "132 key_"*) printf 'header = "Authorization: Bearer %s"\n' "$RW_KEY" > ~/.config/brane-runway/runway.curl ;; *) printf 'Not a Runway key: nothing was saved.\n' ;; esac
-unset RW_KEY
-chmod 600 ~/.config/brane-runway/runway.curl
+RW_KEY=; while [ -z "$RW_KEY" ]; do printf 'Runway API key (hidden), then Return: '; read -rs RW_KEY || { RW_KEY=; break; }; printf '\n'; case "${#RW_KEY} $RW_KEY" in "132 key_"*[^0123456789abcdef]*) RW_KEY= ;; "132 key_"*) ;; *) RW_KEY= ;; esac; done
+trap - TSTP
+[ -n "$RW_KEY" ] || printf '\nNothing was saved.\n'
+[ -z "$RW_KEY" ] || { command rm -f ~/.config/brane-runway/runway.curl && printf 'header = "Authorization: Bearer %s"\n' "$RW_KEY" >| ~/.config/brane-runway/runway.curl && chmod 600 ~/.config/brane-runway/runway.curl; }
+)
 ```
 
-After `read -rs RW_KEY`, paste the key and press Return; nothing is shown.
-`umask 077` makes new files readable only by you, until you close that
-terminal window. `read -rs` keeps the key off the screen and out of the
-shell history. The `case` line writes the file only when the key is 132
-characters long, `key_` followed by nothing but the hexadecimal digits `0`
-to `9` and `a` to `f`, listed one by one so that no language setting widens
-them, the shape Runway's troubleshooting guide gives for every key;
-otherwise it prints a message and saves nothing (on a first setup the next
-`chmod` then fails; when replacing a key, the old file stays as it was), and
-you copy the key again (that every Runway key has this shape is not
-verified on a live key). `printf` is built into the shell (zsh and bash), so
-the key is in no program's command line. The file holds exactly one line,
-`header = "Authorization: Bearer ..."` with the key, which curl reads with
-`-K`; the version header is not secret and is part of every command
-instead. `unset RW_KEY` removes the key from the shell. Never put the key
+The block is for bash and zsh: in ksh, `read -rs` would show the key and save
+it in the shell history. Paste the whole block and press Return. When it asks
+for the key, paste the key and press Return; nothing is shown. Never paste the
+key before the block asks for it. At the prompt, Control-Z does nothing, and
+Control-C cancels without saving anything. If the block prints "Nothing was
+saved.", it has ended without a key, as after Control-D or once a bash that
+sets `TMOUT` has waited that many seconds. Run it again before you paste the
+key. If bash's `TMOUT` ended the wait after you had pasted the key but before
+you pressed Return, the key is now on your shell's command line, shown: press
+Control-C, not Return, to drop it (Control-U would keep it in the shell's kill
+ring, from which Control-Y brings it back), then paste the block again. `(`
+and `)` make the shell read every line before it runs any of them, so
+`read -rs` waits for the key even in a shell that runs pasted lines one at a
+time, such as macOS's bash 3.2; without them, `read` would take the next
+pasted line as the key, and the key pasted afterwards would run as a command.
+They also make the block a subshell, so the key and `umask 077` end with it,
+even after Control-C. In its first line, `set +x +a` keeps a shell that traces
+its commands from showing the key and one that exports every variable from
+handing it to `rm` and `chmod`, and `unset` drops any variable of the same
+name, for this block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, turns off job control in
+the block and makes it ignore Control-Z: stopped at the prompt and resumed
+with `fg`, it would show the key as you paste it. With job control on, as zsh
+leaves it in the block when its `POSIX_JOBS` option is set, zsh would refuse
+that trap and end the block before it asks. In macOS's bash 3.2 the trap has
+no effect once your shell has run any `trap` naming TSTP, a known limit: there
+Control-Z still stops the block, and after `fg` the key shows as you paste it.
+`trap - DEBUG` drops a DEBUG trap inherited from a bash with `functrace` or
+`extdebug` (bash-preexec can set them), which in bash 5.1 and 5.2 gives the
+terminal back to your shell after `mkdir` and `chmod`, so the block would stop
+in `read -rs` and the key you paste would go to your shell. `ulimit -c 0`
+turns off core files for the block and the commands it runs: with them on,
+Control-\ while the block runs a command after the read would leave a core
+file holding the key. The loop around `read -rs` asks again after an empty
+line: zsh, the default shell on macOS, waits for Return after a paste, while
+bash 3.2 may already be running the block, so that Return does no harm. It
+also asks again after anything that cannot be the key, such as `fg` typed
+after Control-Z or a line of the block pasted a second time, which would
+otherwise be saved, and the key you paste next would run as a command;
+Control-D on an empty line ends it without a key. `umask 077` makes the file
+that the block writes readable only by you. `read -rs` keeps the key off the
+screen and out of the shell history. The `case` in the loop keeps the key only
+when it is 132 characters long, `key_` followed by nothing but the hexadecimal
+digits `0` to `9` and `a` to `f`, listed one by one so that no language
+setting widens them, the shape Runway's troubleshooting guide gives for every
+key; otherwise the loop asks again (that every Runway key has this shape is
+not verified on a live key). If your bash has the `nocasematch` option set,
+the check also lets through capital letters in `key_` and in the hexadecimal
+digits, and a Kelvin sign for the k, which match there. `trap - TSTP` after
+the loop lets Control-Z stop the block again once the key is read: under that
+trap, zsh would hang after Control-Z while the block runs a command such as
+`rm`. Even without that trap, zsh 5.9 now and then hangs after such a
+Control-Z and `fg`, through a race in zsh itself that a plain subshell shows
+too; Control-C ends it. After `bg` instead of `fg`, the block can spin in the
+background until `kill` with its job number, such as `kill %1`, ends it.
+`printf` is built into the shell, so the key is in no program's command line.
+The file holds exactly one line, `header = "Authorization: Bearer ..."` with
+the key, which curl reads with `-K`; the version header is not secret and is
+part of every command instead. Nothing is written until you have entered a
+key, so Control-D at the prompt leaves an old file as it was. When the loop
+ends without a key, the line after `trap - TSTP` says "Nothing was saved.", so
+that you never paste the key at your shell's prompt after a silent end.
+`command rm -f` first removes an old file, or a symbolic link in its place
+(such as one into a synced folder of dotfiles), so the key is never written
+through that link (`command` skips an alias or a function named `rm`); `>|`
+writes the new file even when your shell's `noclobber` option is set, and
+`chmod 600` keeps it readable only by you. If removing or writing the file
+fails, an error message shows why, and no key is saved. Never put the key
 anywhere else: not into an environment variable for Branespace (such as
 `RUNWAYML_API_SECRET`), a URL, a command line, a prompt or a conversation.
-To replace the key later, run the same lines again.
 
 ### 6. Check it
 
@@ -408,13 +464,12 @@ Run can approve only a limited number of commands (the node policy defaults
 to 16), so the Agent reads only what you need.
 
 Before a generation, the Agent shows you, in the conversation, the request,
-the model, the ratio, the duration and audio where they apply, any seed,
-every image link with its tag or position, and the prompt as plain text, the
-exact cost in credits and dollars and your current balance, and it sends the
+the model, the ratio, the duration and audio where they apply, any seed, every
+image link with its tag or position, and the prompt as plain text, the exact
+cost in credits and dollars and your current balance, and it sends the
 generation only after you agree and after a new ORG read shows that the
 balance still covers it. If the outcome is unclear, it never sends the
-generation again by itself: it tells you what to check in the developer
-portal.
+generation again by itself: it says what to check in the developer portal.
 
 ## Platforms
 
