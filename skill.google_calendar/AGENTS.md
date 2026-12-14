@@ -23,6 +23,11 @@
   6,000 characters with at most 25 listed items, because Branespace passes
   on at most 10 earlier turns within 12,000 characters. The Earlier turns
   sentences are worded the same in every gog skill.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept.
 - 2026-10-16: the owner had the curl skills' refusal of folders that other
   accounts or removable disks can fill ported to GOG, in R&D, keeping the
   version at 0.1.2 although the runtime artifacts changed (see Versioning):
@@ -89,9 +94,10 @@
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
   Name an operating system only for something specific to it, and state
-  plainly that Core's computer resource runs on macOS and Linux but this
-  skill works only on macOS today, because on Linux gog run by Branespace
-  cannot read its saved sign-in.
+  plainly that Core's computer resource runs on macOS, Linux and Windows but
+  this skill works only on macOS today, because on Linux gog run by Branespace
+  cannot read its saved sign-in and on Windows a conversation may run only
+  Windows PowerShell commands, each approved on its own.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; no directory below the plugin root mixes files and
   folders, so the reference pages sit beside `SKILL.md` rather than in a

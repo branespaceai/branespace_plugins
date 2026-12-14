@@ -19,7 +19,7 @@ TARGET = "/?v=10&encoding=json"
 _HOST = re.compile(r"[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})*")
 _GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _MAX_HANDSHAKE_BYTES = 16_384
-_USER_AGENT = "DiscordBot (https://branespace.ai, 0.1)"
+_USER_AGENT = "DiscordBot (https://branespace.ai, 0.2)"
 
 
 class WebSocketClosed(RuntimeError):

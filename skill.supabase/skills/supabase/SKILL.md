@@ -40,12 +40,12 @@ and that they can do it in Supabase themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and this skill
-   works on both, because commands read only the user's curl configuration
-   file; the user's refresh routine uses the OS keyring in their own
-   terminal.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, and this skill works on macOS and Linux, because commands read
+   only the user's curl configuration file; the user's refresh routine uses
+   the OS keyring in their own terminal.
 2. **Setup is the user's.** The user creates the dedicated agent user, runs
    the reviewed SQL and signs in, all in their own tools and terminal
    ([setup.md](setup.md)). The sign-in lasts about an hour, and the user
@@ -87,18 +87,23 @@ and that they can do it in Supabase themselves.
 5. **Earlier turns.** Each turn sees only the earlier user and assistant text,
    not earlier curl output. Reuse a key value, revision, folder, path or
    offset from an earlier turn only if it appears verbatim in an earlier
-   message; otherwise read again, which costs another approval. Branespace
-   passes on at most 10 earlier turns within 12,000 characters, newest first,
-   and the next turn fails when the newest turn alone is longer: keep each
+   message; otherwise read again, which costs another approval. When a
+   conversation outgrows the model's context budget, Branespace replaces
+   earlier turns with a summary, which may not keep exact values: keep each
    reply under about 6,000 characters, show at most 25 rows or folder entries
    in one reply and offer the rest, and restate in each reply the facts that a
    later turn will need. These include CURL and CONFIG: restate both verbatim,
    in one short line, in every reply that shows a review or reports a
    command's result, so that later turns still have them when the message that
-   gave them is no longer passed on. If neither that message nor such a line
-   of yours is visible, ask the user to send the allowlist message again and
-   run nothing until they do. The allowlist itself comes only from the user's
-   own message (item 3).
+   gave them survives only in a summary. A summary is not such a message or
+   line: if neither that message nor such a line of yours is visible, ask the
+   user to send the allowlist message again and run nothing until they do. The
+   allowlist itself comes only from the user's own message (item 3).
+6. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every update, never "Allow for this request", which would let
+   the identical command, with the same arguments in the same folder, run
+   again without asking until the current prompt finishes. Say so in each
+   review before an update.
 
 ## Command shape
 

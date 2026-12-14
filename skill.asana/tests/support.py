@@ -84,19 +84,26 @@ SAMPLES = {
     "N": "3",
 }
 
-# The one sentence about release status; README.md and catalog.json each carry it once and name
-# the Registry nowhere else (owner decision D9 of 2026-10-02).
+# The README's one install sentence and the only place that names the Registry: since the
+# owner's catalog rewrite of 2026-11-30 catalog.json carries no release status and names no
+# Registry.
 RELEASE_STATUS = (
-    "Release status: an R&D candidate intended for the Branespace Registry; Core cannot yet"
-    " install packages from the Registry, so for now it is installed from a local folder."
+    "Install a signed release through the [Branespace Registry]"
+    "(https://registry.branespace.ai/plugins), or use a local source folder for development."
 )
 # What the user-facing documents say about platforms.
 PLATFORM_PHRASES = (
-    "Core's computer resource runs on macOS and Linux",
-    "Windows has none",
+    "Core's computer resource runs on macOS, Linux and Windows",
+    "on Windows a conversation may run only Windows PowerShell commands",
     "On Linux the skill is untested",
-    "starts only on the one container runtime it was tested on",
-    "that image has no `/usr/bin/python3`",
+    "Core's Linux computer resource starts only where",
+    "starts only where Branespace runs on a Python build it has verified",
+)
+# Platform claims that Core no longer bears out; no user-facing document may make them.
+STALE_PLATFORM_PHRASES = (
+    "container runtime",
+    "No other Linux system has Core's computer resource",
+    "the skill loads",
 )
 
 _FENCE = re.compile(r"^```([a-z ]*)\n(.*?)^```$", re.DOTALL | re.MULTILINE)

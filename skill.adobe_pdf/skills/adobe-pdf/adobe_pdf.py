@@ -36,7 +36,7 @@ try:
 except ImportError:  # not POSIX: main() refuses with unsupported_platform
     fcntl = pwd = None
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 USER_AGENT = "branespace-skill-adobe-pdf/" + VERSION
 API_HOSTS = {"us": "pdf-services-ue1.adobe.io", "eu": "pdf-services-ew1.adobe.io"}
 LOCATION_HOSTS = {"us": (API_HOSTS["us"], "pdf-services.adobe.io"), "eu": (API_HOSTS["eu"],)}

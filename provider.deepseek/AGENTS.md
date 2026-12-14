@@ -5,11 +5,12 @@ Instructions for work inside this folder. Core's `AGENTS.md` and accepted ADRs
 
 ## Status
 
-R&D candidate 0.1.1. Not activated outside a disposable rehearsal home, published,
+R&D candidate 0.2.0. Not activated outside a disposable rehearsal home, published,
 release-qualified or run against a live DeepSeek account. Choices 1 to 11 were
 proposed on 2026-11-27 and **accepted by the owner on 2026-11-28**. Choice 12 is
 new in the 2026-11-28 fix round and is **proposed 2026-11-28, awaiting owner
-confirmation**.
+confirmation**. Choice 13 was added on 2026-12-05 after the audit. On 2026-12-05
+the owner said they have no DeepSeek API key, so no live run is possible.
 
 ## Scope
 
@@ -53,6 +54,12 @@ confirmation**.
     has an `effort` object. For other models it sends nothing and thinking stays
     on, because ADR-071 allows a native field only where evidence covers the exact
     model. Proposed 2026-11-28, awaiting owner confirmation.
+13. A request never ends with an assistant message: when a rejected proposal's
+    observation would come last, the fixed user turn `CONTINUE_AFTER_EXCHANGE`
+    follows, as in `provider.openrouter`. Added 2026-12-05 after the audit:
+    DeepSeek documents a last assistant message only as a prefix with `prefix` on
+    its beta address, and no live run checked the other case. On 2026-12-05 the
+    owner said they have no DeepSeek API key, so no live run is possible.
 
 ## Working rules
 

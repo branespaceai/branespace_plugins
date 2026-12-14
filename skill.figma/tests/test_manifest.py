@@ -9,11 +9,9 @@ from tests.support import (
     CATALOG_JSON,
     PLUGIN_ID,
     PLUGIN_JSON,
-    RELEASE_STATUS,
     ROOT,
     SKILL_NAME,
     load_manifest,
-    normalized,
     read_text,
     skill_files,
 )
@@ -39,7 +37,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Figma (REST)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_manifest_is_skill_only_and_declares_no_authority(self) -> None:
@@ -109,7 +107,6 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_custody_egress_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
         description = raw["description"]
         for phrase in (
             "never edits or deletes anything in Figma",
@@ -124,30 +121,32 @@ class CatalogTests(unittest.TestCase):
             "Don't use excludes it for one turn at a time",
             "starting a new conversation stops it",
             "With a paid model provider, each of these may be billed as input.",
-            "Core's computer resource runs on macOS and Linux, and Windows has none; on Linux this"
-            " skill has so far run only its check command, in a test container.",
+            "Core's computer resource runs on macOS, Linux and Windows, but on Windows a"
+            " conversation may run only Windows PowerShell commands, so the skill cannot run"
+            " there; on Linux this skill has so far run only its check command, in a test"
+            " container.",
             "Figma for Government is not supported",
             "View and Collab seats",
             "Starter plan",
-            "not yet run against a live Figma account",
+            "Not yet run against a live Figma account",
             "project folder names and other people's comments with their Figma account ids",
             "Figma's Developer Terms and Acceptable Use Policy apply to your use of the API",
             "a legal reading of how they apply to this skill is still pending",
         ):
             self.assertIn(phrase, description)
-        # The terms sentence stands apart, so the release-status sentence changes in one place.
-        terms = description.index("Figma's Developer Terms")
-        self.assertLess(terms, description.index("Release status"))
-        self.assertNotIn("Registry", description[terms : description.index("Release status")])
+        # The catalog names no Registry (owner's catalog rewrite of 2026-11-30).
+        self.assertNotIn("Registry", description)
         # No parity claim with tools that keep tokens in an operating-system keyring.
         self.assertNotIn("keyring", description)
         self.assertNotIn("gog", description)
 
     def test_release_status_is_one_sentence_in_one_place(self) -> None:
-        description = json.loads(read_text(CATALOG_JSON))["description"]
-        self.assertEqual(normalized(description).count(RELEASE_STATUS), 1)
-        self.assertEqual(description.count("Release status"), 1)
-        self.assertEqual(description.count("Registry"), RELEASE_STATUS.count("Registry"))
+        # Since the owner's catalog rewrite of 2026-11-30 the catalog names no Registry and
+        # carries no release status; the README's install sentence is the one place.
+        raw = json.loads(read_text(CATALOG_JSON))
+        for field in ("summary", "description"):
+            self.assertNotIn("Release status", raw[field])
+            self.assertNotIn("Registry", raw[field])
 
 
 if __name__ == "__main__":

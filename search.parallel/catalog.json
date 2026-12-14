@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.search.parallel",
+  "summary": "Give agents ranked web results from the Parallel Search API.",
+  "description": "Calls Parallel's Search API in its fast mode and gives the Agent the titles, links and query-relevant excerpts of up to eight ranked web results. The answer is assembled only from the excerpts Parallel returns from its index, and this plugin adds no generated text. Each search sends the Agent's query text, which must be at most 200 characters, and your Parallel API key to api.parallel.ai. Parallel charges your Parallel account for each search request ($1 per 1,000 requests in fast mode, on Parallel's pricing page in December 2026) and applies its rate limits. Under Parallel's standard terms, Parallel may use inputs and outputs, not linked to any individual, to train its models; only enterprise zero data retention plans and Parallel's EU endpoint, which this plugin does not use, exclude that. Configure a Parallel API key connection, select this search provider in a compatible profile and authorize its use. It does not require an inference provider to perform the search. This plugin works with Parallel. It is not made or endorsed by Parallel. Not yet run against a live Parallel account."
+}

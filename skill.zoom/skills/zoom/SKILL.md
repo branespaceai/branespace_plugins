@@ -30,12 +30,14 @@ cannot do it and that they can do it in Zoom.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and Windows has
-   none. On Linux the skill is untested: Core's Linux computer resource
-   starts only on the one container runtime it was tested on, and that image
-   has no `/usr/bin/python3`.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, but on Windows a conversation may run only Windows PowerShell
+   commands, each approved on its own, not the `/usr/bin/env` commands this
+   skill uses, so the skill cannot run there. On Linux the skill is untested:
+   Core's Linux computer resource starts only where
+   Branespace runs on a Python build it has verified.
 2. **Setup is the user's.** The user creates their own Zoom apps and signs
    in, or saves a credential, in their own terminal ([setup.md](setup.md)).
    Never read, list, print, create, copy or change anything in the
@@ -57,6 +59,11 @@ cannot do it and that they can do it in Zoom.
 5. **Earlier turns.** Each turn sees only the earlier user and assistant
    text, not earlier command output. Reuse an ID from an earlier turn only if
    it appears verbatim in an earlier message; otherwise read it again.
+6. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every write, never "Allow for this request", which would let the
+   identical command, with the same arguments in the same folder, run again
+   without asking until the current prompt finishes. Say so in each write
+   agreement.
 
 ## Command shape
 
@@ -292,13 +299,14 @@ Reply yes in your next message to make exactly this change.
 
 ## Answers
 
-Keep each answer under about 3,000 characters, because a long answer can make
-the next turn fail; the write agreement above is the only exception, at most
-about 5,000. Restate the IDs each answer relies on. Summarize Zoom text rather
-than copying it. Quote Zoom text only inside a fenced code block whose first
-line inside the block reads `zoom text`, with the script's escapes kept and a
-fence longer than any backtick run in the quote. Never write a URL taken from
-Zoom content as a Markdown link or a bare URL outside that block.
+Keep each answer under about 3,000 characters, because long answers fill the
+model's context budget sooner; the write agreement above is the only
+exception, at most about 5,000. Restate the IDs each answer relies on.
+Summarize Zoom text rather than copying it. Quote Zoom text only inside a
+fenced code block whose first line inside the block reads `zoom text`, with
+the script's escapes kept and a fence longer than any backtick run in the
+quote. Never write a URL taken from Zoom content as a Markdown link or a bare
+URL outside that block.
 
 ## Other tools
 

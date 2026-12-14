@@ -32,7 +32,7 @@ try:
 except ImportError:  # POSIX: fcntl locks instead
     msvcrt = None
 
-VERSION, NT, MAX_FILE, REVIEWS_KEPT, READ_CHUNK = "0.1.0", os.name == "nt", 65536, 20, 65536
+VERSION, NT, MAX_FILE, REVIEWS_KEPT, READ_CHUNK = "0.2.0", os.name == "nt", 65536, 20, 65536
 ROOTS = {"darwin": ("Library", "Application Support", "Branespace", "Higgsfield")}
 OTHER_ROOT = (".local", "share", "branespace", "higgsfield")
 WINDOWS_ROOT, SCHEMA = ("Branespace", "Higgsfield"), "branespace.skill.higgsfield."

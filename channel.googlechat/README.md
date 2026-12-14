@@ -1,6 +1,6 @@
 # Branespace Google Chat channel
 
-`ai.branespace.channel.googlechat` 0.1.0 is a standalone R&D plugin for talking
+`ai.branespace.channel.googlechat` 0.2.0 is a standalone R&D plugin for talking
 to a Branespace Agent from a direct message with your own Google Chat app,
 including one-use approvals. It follows Accepted ADR-170 and the Telegram, Teams
 and Slack channel plugins' boundaries. The owner's Google Chat demo 0.1.0 was
@@ -22,7 +22,7 @@ fakes of Google's APIs; see the live-test checklist below.
 
 Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
 To install from a development checkout, pass the parent `branespace_plugins`
-directory and Core’s `plugins` directory as explicit source roots.
+directory and Core's `plugins` directory as explicit source roots.
 
 ## Requirements
 
@@ -94,13 +94,15 @@ repeats these steps; setup itself never contacts Google or sees the key.
    rm key.json                    # Cloud Shell only, after the download
    ```
 
-   On macOS, open the downloaded file in a text editor, copy all of it and paste
-   it into the key field on the Google Chat module page; Branespace stores it as
-   the default **Google Chat App** connection secret. Then delete the file and
-   clear the clipboard. Clipboard history and clipboard sync to other devices
-   keep copies: turn them off first, or clear them too. On Linux and Windows,
-   keep the file for the launcher described under Platforms and delete every
-   other copy.
+   On every system, open the downloaded file in a text editor, copy all of it
+   and paste it into the key field on the Google Chat module page; Branespace
+   stores it in Core's credential vault (see Platforms) as the default **Google
+   Chat App** connection secret. Then delete the file and clear the clipboard.
+   Clipboard history and clipboard sync to other devices keep copies: turn them
+   off first, or clear them too. Only if the field cannot save the key, because
+   the vault is unavailable on that computer, clear the clipboard anyway, keep
+   the file for the launcher described under Platforms and delete every other
+   copy.
 5. Use **Open Chat API configuration** (or open
    `https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat`)
    and configure the app:
@@ -196,31 +198,37 @@ page shows the addresses instead. The unit tests pass on macOS and on Linux (a
 `python:3.14-slim` container); Windows branches run only against injected
 doubles and have never run on a real Windows computer.
 
-At the time of writing, Core itself limits use outside macOS:
+Pairing needs an Agent Profile whose computer resource is ready and advertises
+a shell. Core provides one on macOS, Linux and Windows; on Linux, Core's
+computer resource starts only where Branespace runs on a Python build it has
+verified.
 
-- Pairing needs an Agent Profile with a computer resource, which Core provides
-  only on macOS. The Linux and Windows code paths are implemented but cannot be
-  paired until Core ships a computer resource there.
-- The key field on the module page stores the key in Core's credential vault,
-  which Core provides only on macOS. On Linux and Windows, Core can read a
-  read-only `env:` reference instead, such as `env:GOOGLE_CHAT_KEY`, entered
-  under **System > Settings > Connections**, **Use an existing vault
-  reference**. Keep the key file where only you can read it and start the
-  Branespace backend from a small launcher that sets the variable for that one
-  process. On Linux, `chmod 600` the file and have the launcher run
-  `export GOOGLE_CHAT_KEY="$(cat FILE)"` and then `exec` only the backend
-  (`$(...)` drops the final newline; Core refuses a value with leading or
-  trailing whitespace). On Windows, restrict the file to your account and have a
-  PowerShell launcher set
-  `$env:GOOGLE_CHAT_KEY = (Get-Content -Raw FILE).Trim()` before starting the
-  backend. Never use a systemd unit's `Environment=` line, which systemd
-  documents as unsuitable for secrets because other local users can read it,
-  and never set the variable at user scope, machine-wide (`setx`, System
-  Properties) or in a shell or profile script. Programs running as your user
-  can read that environment, and helper processes that Branespace or other
-  plugins start may inherit it, so this is weaker custody than the macOS vault.
-  This path has not been exercised with this plugin.
-- Core does not yet install plugins on Windows.
+The key field on the module page stores the key in Core's credential vault: the
+macOS Keychain, an encrypted vault for your account on Windows, and on Linux
+the Secret Service of the desktop session that the Branespace backend runs in.
+On Linux that service must already be running with its default collection
+unlocked, and libsecret must be installed; Branespace never starts or unlocks
+it, and the module page says so for your computer.
+
+Where the vault is unavailable, such as on a Linux server without a desktop
+session, Core can read a read-only `env:` reference instead, such as
+`env:GOOGLE_CHAT_KEY`, entered under **System > Settings > Connections**, **Use
+an existing vault reference**. Keep the key file where only you can read it and
+start the Branespace backend from a small launcher that sets the variable for
+that one process. On Linux, `chmod 600` the file and have the launcher run
+`export GOOGLE_CHAT_KEY="$(cat FILE)"` and then `exec` only the backend
+(`$(...)` drops the final newline; Core refuses a value with leading or trailing
+whitespace). On Windows, restrict the file to your account and have a
+PowerShell launcher set `$env:GOOGLE_CHAT_KEY = (Get-Content -Raw FILE).Trim()`
+before starting the backend. Never use a systemd unit's `Environment=` line,
+which systemd documents as unsuitable for secrets because other local users can
+read it, and never set the variable at user scope, machine-wide (`setx`, System
+Properties) or in a shell or profile script. Programs running as your user can
+read that environment, and helper processes that Branespace or other plugins
+start may inherit it, so this is weaker custody than the vault. This path has
+not been exercised with this plugin.
+
+Core installs plugins on Windows, but this plugin has not yet run there.
 
 ## Security
 

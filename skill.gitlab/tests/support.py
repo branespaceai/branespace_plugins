@@ -195,6 +195,23 @@ MAX_PER_PAGE = 30
 MAX_BODY_BYTES = 4000
 MAX_TITLE = 200
 MAX_ARGUMENT_BYTES = 8192
+# The links of a write's targets, as GitLab returns them in `web_url` and glab prints them
+# (SKILL.md, Writes items 2 and 7). GitLab now links an ordinary issue as /-/work_items/NUMBER,
+# the form that tasks and other work items share, and older GitLab, and the types that keep the
+# legacy issue view, such as incidents, as /-/issues/NUMBER (found on 2026-12-04). glab prints a
+# new issue's web_url, and a note's URL as its target's web_url followed by #note_ID. glab checks
+# no type before `glab issue note` posts, so only issue_type shows an issue. Notes go on issues and,
+# from 2026-12-05 (the owner's decision), on incidents.
+ITEM_LINK_FORMS = {
+    "issue": ("https://HOST/PROJECT/-/work_items/NUMBER", "https://HOST/PROJECT/-/issues/NUMBER"),
+    "merge request": ("https://HOST/PROJECT/-/merge_requests/NUMBER",),
+}
+NOTE_ANCHOR = "#note_ID"
+NOTE_ISSUE_TYPES = frozenset({"issue", "incident"})
+# GitLab's Support Bot is the author of every Service Desk ticket, and a project's Service Desk
+# template can give a ticket the type `issue`, so a note on an issue also needs another author
+# (found on 2026-12-05). A Support Bot that GitLab named otherwise is not detected.
+SUPPORT_BOT = "support-bot"
 
 # The only glab lines the user runs, in README.md and setup.md, during setup.
 USER_TERMINAL_COMMANDS = frozenset(
@@ -821,3 +838,74 @@ def _check_text(text: str) -> None:
             raise AssertionError(f"documented write text contains {what}: {text!r}")
     if "](" in text or "![" in text:
         raise AssertionError(f"documented write text contains a Markdown link or image: {text!r}")
+
+
+# One link to an item of a project: the host, the project's path, the kind of item, its number
+# and, for a note, the note's anchor. No space, query or other anchor fits.
+_ITEM_LINK = re.compile(
+    r"https://(?P<host>[^/\s]+)/(?P<project>[^#?\s]+?)/-/(?P<kind>[a-z_]+)"
+    r"/(?P<number>[1-9][0-9]*)(?P<note>#note_[1-9][0-9]*)?"
+)
+_LINK_KINDS = {
+    target: tuple(form.split("/-/")[1].split("/")[0] for form in forms)
+    for target, forms in ITEM_LINK_FORMS.items()
+}
+
+
+def item_link(
+    url: str, target: str, host: str, project: str, number: str | None = None, *, note: bool = False
+) -> bool:
+    """Whether url is exactly one of the target's link forms on HOST and PROJECT.
+
+    HOST matches exactly, PROJECT in any ASCII letter case, and NUMBER when one is given; a new
+    issue's number N may be any. A note's link ends with #note_ID, and no other link has an
+    anchor.
+    """
+    match = _ITEM_LINK.fullmatch(url)
+    return bool(
+        match
+        and match["host"] == host
+        and match["project"].isascii()
+        and match["project"].lower() == project.lower()
+        and match["kind"] in _LINK_KINDS[target]
+        and number in (None, match["number"])
+        and bool(match["note"]) == note
+    )
+
+
+def may_note_on(target: str, read: dict, host: str, project: str, number: str) -> bool:
+    """Whether "read issue" or "read merge request" output lets a note go on the target (SKILL.md,
+    Writes item 2): an issue of `issue_type` `issue` or `incident` whose `author` is not the
+    Support Bot, or a merge request whose `iid` is NUMBER,
+    linked in one of its forms on HOST and PROJECT under NUMBER, with no locked discussion."""
+    if read.get("discussion_locked") is True:
+        return False
+    if target == "issue":
+        if not isinstance(read.get("issue_type"), str) or read["issue_type"] not in NOTE_ISSUE_TYPES:
+            return False
+        if "author" not in read or read["author"] == SUPPORT_BOT:
+            return False
+    elif isinstance(read.get("iid"), bool) or read.get("iid") != int(number):
+        return False
+    url = read.get("web_url")
+    return isinstance(url, str) and item_link(url, target, host, project, number)
+
+
+def write_succeeded(
+    label: str,
+    exit_code: int | None,
+    stdout: str,
+    host: str,
+    project: str,
+    number: str | None = None,
+) -> bool:
+    """Whether a write's result shows success (SKILL.md, Writes item 7): exit code 0 and stdout
+    exactly one line with one URL of the expected form. Anything else is an unknown outcome, or
+    nothing sent for the errors that glab reports before it contacts GitLab."""
+    if exit_code != 0:
+        return False
+    url = stdout.removesuffix("\n")
+    if label == "create issue":
+        return number is None and item_link(url, "issue", host, project)
+    target = {"note on issue": "issue", "note on merge request": "merge request"}[label]
+    return number is not None and item_link(url, target, host, project, number, note=True)

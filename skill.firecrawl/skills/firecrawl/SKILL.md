@@ -40,11 +40,11 @@ do it and that they can do it with Firecrawl themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and this skill
-   works on both, because commands read only the user's curl configuration
-   file.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, and this skill works on macOS and Linux, because commands read
+   only the user's curl configuration file.
 2. **Setup is the user's.** The user creates a dedicated Firecrawl key and
    saves it in a curl configuration file, CONFIG, in their own terminal
    ([setup.md](setup.md)). Never read, print, copy or change that file, never
@@ -78,16 +78,17 @@ do it and that they can do it with Firecrawl themselves.
    not earlier curl output. Reuse a job ID, a URL or a skip value from an
    earlier turn only if it appears verbatim in an earlier message; otherwise
    read again, which costs another approval. So state every job ID and the
-   next skip value in your reply. Branespace passes on at most 10 earlier
-   turns within 12,000 characters, newest first, and the next turn fails when
-   the newest turn alone is longer: keep each reply under about 6,000
-   characters, show at most 25 links or errors in one reply and offer the
-   rest, and restate in each reply the facts that a later turn will need.
-   These include CURL and CONFIG: restate both verbatim, in one short line, in
-   every reply that states a command's cost or reports a command's result, so
-   that later turns still have them when the setup message is no longer passed
-   on. If neither the setup message nor such a line of yours is visible, ask
-   the user to send the setup message again and run nothing until they do.
+   next skip value in your reply. When a conversation outgrows the model's
+   context budget, Branespace replaces earlier turns with a summary, which may
+   not keep exact values: keep each reply under about 6,000 characters, show
+   at most 25 links or errors in one reply and offer the rest, and restate in
+   each reply the facts that a later turn will need. These include CURL and
+   CONFIG: restate both verbatim, in one short line, in every reply that
+   states a command's cost or reports a command's result, so that later turns
+   still have them when the setup message survives only in a summary. A
+   summary is not such a message or line: if neither the setup message nor
+   such a line of yours is visible, ask the user to send the setup message
+   again and run nothing until they do.
 5. **Credit check.** Run "check credits" before the first billable command of
    the conversation, and again after HTTP 401 or 402 or when the user says
    that the key or the key file changed. It is taken to cost nothing (not
@@ -95,6 +96,11 @@ do it and that they can do it with Firecrawl themselves.
    It also catches a key file without the key: Firecrawl answers scrapes and
    searches without a key on a small free allowance (read from Firecrawl's
    source), so they would otherwise seem to work.
+6. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every billable command, never "Allow for this request", which
+   would let the identical command, with the same arguments in the same
+   folder, run again without asking until the current prompt finishes. Say so
+   in each statement of a billable command's cost.
 
 ## Command shape
 
@@ -255,6 +261,16 @@ check that it:
   or post ID. No request this skill may send turns this off, so the costs
   stated here would not hold; the skill refuses every X host and path as a
   margin;
+- is not on LinkedIn: the host is not `linkedin.com` and does not end in
+  `.linkedin.com`. Firecrawl's billing page and scrape documentation say
+  that it does not fetch LinkedIn: it answers profile and company pages, also
+  on subdomains such as `uk.linkedin.com` and `m.linkedin.com`, with the
+  third-party data providers chosen in its dashboard's enrichment settings,
+  for the 5 to 40 credits a page that they charge in place of the 1-credit
+  scrape (4 more with a JSON format), in every scrape or batch, and each
+  provider it tries receives the URL. No request this skill may send turns
+  this off, so the costs stated here would not hold; the skill refuses every
+  `linkedin.com` host and path as a margin;
 - has no query parameter whose name, ignoring case, contains `token`,
   `secret`, `password`, `passwd`, `apikey`, `api` followed by any one
   character and `key` (such as `api_key`, `api-key` or `api.key`),
@@ -274,10 +290,12 @@ Before each billable command, tell the user its maximum cost in Firecrawl
 credits, as Firecrawl's billing page states it: map 1 credit; search 2
 credits per 10 results (at most 2 here); scrape 1 credit; extract 5 credits
 (1 plus 4 for the AI); a crawl up to its `limit` in credits; a batch up to
-its number of URLs. Firecrawl's billing page says that polling or checking
-batch status costs nothing; the credit check, the errors forms, cancels and
-the activity forms return no documents and are taken to cost nothing (not
-verified). Also say that:
+its number of URLs. These figures hold only because Target URLs refuses X
+and LinkedIn: Firecrawl bills X profiles and posts and LinkedIn profiles and
+company pages at higher rates. Firecrawl's billing page says that polling or
+checking batch status costs nothing; the credit check, the errors forms,
+cancels and the activity forms return no documents and are taken to cost
+nothing (not verified). Also say that:
 
 - these limits are not a money cap, and Firecrawl may lower a crawl's limit
   to the remaining credits;

@@ -17,6 +17,7 @@ from tests.support import (
     ProviderOperationContext,
     search_result,
     tavily_response,
+    transport_answer,
     web_search_request,
 )
 
@@ -38,11 +39,13 @@ class TavilyRequestAndTranslationTests(unittest.TestCase):
 
         def transport(request, *, timeout, max_response_bytes):
             captured.append((request, timeout, max_response_bytes))
-            return json.dumps(
-                tavily_response(
-                    search_result("https://example.test/result", "Result", "Grounding text")
-                )
-            ).encode("utf-8")
+            return transport_answer(
+                json.dumps(
+                    tavily_response(
+                        search_result("https://example.test/result", "Result", "Grounding text")
+                    )
+                ).encode("utf-8")
+            )
 
         context = ProviderOperationContext()
         with patch.object(
@@ -228,6 +231,46 @@ class TavilyRequestAndTranslationTests(unittest.TestCase):
         self.assertEqual(
             list(translated["sources"]), [{"url": "https://example.test/good", "title": "Good"}]
         )
+
+    def test_title_cut_at_the_bound_is_stripped_again(self) -> None:
+        request = WebSearchRequest.from_payload(web_search_request(max_sources=1))
+        # The 512th character is a space, so the cut alone would leave it trailing.
+        name = "T" * 511 + " " + "tail"
+        response = tavily_response(search_result("https://example.test/one", name, "Passage"))
+
+        translated = tavily_search_provider._translate_tavily_response(response, request=request)
+
+        self.assertEqual(translated["sources"][0]["title"], "T" * 511)
+        self.assertEqual(translated["answer"], "T" * 511 + "\nPassage")
+
+    def test_a_lone_surrogate_skips_only_its_own_result(self) -> None:
+        response = tavily_response(
+            search_result("https://example.test/first", "First", "First passage"),
+            search_result("https://example.test/title", "Broken \ud800 title", "Skipped"),
+            search_result("https://example.test/passage", "Broken passage", "Half \udfff"),
+            search_result("https://example.test/last", "Last", "Last passage"),
+        )
+        # JSON escapes decode to lone surrogates, as they would from the service.
+        body = json.dumps(response).encode("ascii")
+        self.assertIn(b"\\ud800", body)
+        with patch.object(
+            tavily_search_provider,
+            "_run_tavily_http_transport_process",
+            return_value=transport_answer(body),
+        ):
+            result = tavily_search_provider.handle_web_search(
+                SimpleNamespace(payload=web_search_request(max_sources=4)),
+                ProviderOperationContext(),
+            )
+
+        self.assertEqual(
+            list(result["sources"]),
+            [
+                {"url": "https://example.test/first", "title": "First"},
+                {"url": "https://example.test/last", "title": "Last"},
+            ],
+        )
+        self.assertEqual(result["answer"], "First\nFirst passage\n\nLast\nLast passage")
 
 
 if __name__ == "__main__":

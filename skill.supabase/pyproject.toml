@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-supabase"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace Supabase skill that drives curl against the Data API and Storage (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

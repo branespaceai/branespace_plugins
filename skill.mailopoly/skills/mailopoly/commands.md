@@ -224,11 +224,8 @@ list, ending with that `--repeat-of=` for a repeat), `drafts_today`,
 ## The agreement
 
 SKILL.md's template restates the review in one answer of at most about
-5,000 characters: each text once, inside a block. Core refuses to start a
-turn when the turn before it, user text plus answer, holds more than 12,000
-characters, so a user message of more than about 7,000 characters in the turn
-of the agreement could stop the user's next message. The draft comes only in
-a later turn, after the user's explicit yes.
+5,000 characters: each text once, inside a block. The draft comes only in a
+later turn, after the user's explicit yes.
 
 ## 6. Save the agreed draft
 
@@ -641,7 +638,7 @@ stdout holds two lines: the script's own line, then the result;
 is saved. A refusal by the prefix checks prints only the result line.
 
 ```text
-{"event": "script", "name": "mailopoly_read.py", "version": "0.1.0", "sha256": {"mailopoly_admit.py": "...", "mailopoly_draft.py": "...", "mailopoly_model.py": "...", "mailopoly_read.py": "...", "mailopoly_review.py": "...", "mailopoly_schema.py": "...", "mailopoly_signin.py": "...", "mailopoly_store.py": "...", "mailopoly_wire.py": "..."}}
+{"event": "script", "name": "mailopoly_read.py", "version": "0.2.0", "sha256": {"mailopoly_admit.py": "...", "mailopoly_draft.py": "...", "mailopoly_model.py": "...", "mailopoly_read.py": "...", "mailopoly_review.py": "...", "mailopoly_schema.py": "...", "mailopoly_signin.py": "...", "mailopoly_store.py": "...", "mailopoly_wire.py": "..."}}
 {"schema": "branespace.skill.mailopoly.result.v1", "command", "status": "ok", "exit": 0, "calls": [{"endpoint", "rpc", "status"}], "untrusted", "data", "coverage", "truncated"}
 {"schema", "command", "status": "error", "exit", "calls", "untrusted": false, "error": {"code", "message", ...}, "truncated": false}
 ```

@@ -32,6 +32,15 @@ INCOMPLETE = (
     "report that the change was probably not applied."
 )
 NO_OTHER_CHANGE = "Never resend it by yourself, and send no other change"
+# An unclear update is checked against the newest update that its review stated, before the
+# user agreed (found 2026-12-04): a turn that fails right after the change leaves no reply, and a
+# newest update read after the change may be the one it posted. Without that statement the
+# Agent never takes a new one.
+NO_BASELINE = (
+    "none of your messages states the baseline from this change's review verbatim (a summary "
+    "does not count), the baseline is not known: never take a new one, since the newest update "
+    "may now be the one that this change posted."
+)
 # One clause in three documents: SKILL.md joins it to the model-provider half.
 DATA_TO_MONDAY = "Values, item names and update texts go to monday.com"
 EVERYTHING = "can do everything the user can do in monday.com"
@@ -50,13 +59,13 @@ AGAIN = (
     "found; review the new one only if the user then still asks for it."
 )
 HISTORY = (
-    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and "
-    "the next turn fails when the newest turn alone is longer"
+    "When a conversation outgrows the model's context budget, Branespace replaces earlier turns "
+    "with a summary, which may not keep exact values"
 )
 RESTATE = (
-    "These include CURL and CONFIG: restate both verbatim, in one short line, in every reply that "
-    "shows a review or reports a command's result, so that later turns still have them when the "
-    "setup message is no longer passed on."
+    "These include CURL and CONFIG: restate both verbatim, in one short line, in every reply "
+    "that shows a review or reports a command's result, so that later turns still have them when "
+    "the setup message survives only in a summary."
 )
 CURL_FOLDERS = (
     "`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, "
@@ -74,8 +83,9 @@ SENTINELS = {
         "subitems, updates or files in one reply and offer the rest, and restate in each reply "
         "the facts that a later turn will need.",
         RESTATE,
-        "If neither the setup message nor such a line of yours is visible, ask the user to send "
-        "the setup message again and run nothing until they do.",
+        "A summary is not such a message or line: if neither the setup message nor such a line "
+        "of yours is visible, ask the user to send the setup message again and run nothing "
+        "until they do.",
         "or as an earlier message of yours restated them (item 4)",
         "so a curl installed elsewhere, such as Homebrew's, is not found by name, and the "
         "approval dialog must show the exact program",
@@ -105,8 +115,7 @@ SENTINELS = {
         "of view.",
         "Shorten such a run to two and say so in the review.",
         "The new names and texts of one change hold at most 3,000 characters together, so that "
-        "its review fits what Branespace passes on to later turns (Before the first command, item "
-        "4).",
+        "its review fits one short reply (Before the first command, item 4).",
         "Show a value before of more than 300 characters by its first 200 characters and its "
         "length, and say so.",
         "each with its value before (a value of more than 200 characters by its first 100 "
@@ -119,14 +128,17 @@ SENTINELS = {
         "complete, the board's name and ID, the item's name and ID or the group's title and ID, "
         "the agreed name, values or update text, each with its value before (a value of more "
         "than 200 characters by its first 100 characters and its length), the user's `id` from "
-        "CHECK and, for POST_UPDATE, the baseline update's `id` or that there was none.",
+        "CHECK and, for POST_UPDATE, the baseline that the review stated (the newest update's "
+        "`id` or that there was none) or that it is not known.",
         "You must never delete, archive, move or duplicate anything in monday.com, download "
         "files or use any other query or mutation, and you must never try.",
         "That token can do everything the user can do in monday.com, including deleting boards: "
         "monday.com offers no narrower token for one person, so the fixed documents below and "
         "the user's approval of each command are the only limits.",
-        "Core's computer resource runs on macOS and Linux, and this skill works on both, because "
-        "commands read only the user's curl configuration file.",
+        "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no computer, "
+        "tell the user this skill cannot run here and stop.",
+        "Core's computer resource runs on macOS, Linux and Windows, and this skill works on macOS "
+        "and Linux, because commands read only the user's curl configuration file.",
         "Never read, print, copy or change that file, never ask for the token, and never put a "
         "token anywhere else",
         "Never guess them and never run a shell to look for them.",
@@ -210,6 +222,11 @@ SENTINELS = {
         "are not a lock.",
         "Point out every character that is not plain ASCII; the approval dialog does not reveal "
         "invisible characters.",
+        "For POST_UPDATE, also read UPDATES page 1 in the same Run and show the baseline: the "
+        "`id` of its first (newest) update, or that it has none.",
+        "The review states it because commands.md section 14 needs it if the outcome is unknown "
+        "and a turn that fails right after the change leaves no reply; if that page cannot be "
+        "read, offer no update.",
         "Wait for the user's explicit agreement to that exact target and change.",
         "If anything changes, show it again.",
         "Right before the change, in the same Run, run CHECK first. Continue only if it passes "
@@ -224,11 +241,16 @@ SENTINELS = {
         "stop unless it returns the item with `\"state\":\"active\"`, a null `parent_item` and a "
         "`board.id` equal to the board's ID, and for CHANGE the before values shown in the "
         "review",
-        "For POST_UPDATE then run UPDATES page 1 and state in your reply the `id` of its first "
-        "(newest) update, or that it has none",
+        "For POST_UPDATE, the baseline is the one that the review stated (step 4) and needs no "
+        "new read; never take a new one after the user agreed to the update: if no message of "
+        "yours states it, stop and start a new review.",
+        "The review came before the change, so an update that the change posts is always newer "
+        "than that baseline.",
         "If this change repeats one whose outcome was unknown (step 10), then, after these reads "
         "and in the same Run, repeat the read-only check of commands.md section 14 for the "
         "original",
+        "UPDATES from page 1 with the original's baseline for POST_UPDATE, never the one that "
+        "the new review stated,",
         "and for CREATE and CREATE_NAME the ITEMS and NEXT_ITEMS check for the agreed name in "
         "every group, not only the reviewed one.",
         "Stop and tell the user on any possible match, and also when the check is incomplete.",
@@ -248,8 +270,11 @@ SENTINELS = {
         "A match found there may not come from this change, so never report it as created on "
         "your own: the outcome stays unknown unless the user confirms that it is the one from "
         "this change.",
-        "every update by the user that is newer than the baseline (step 6) is a possible match, "
+        "every update by the user that is newer than the baseline (step 4) is a possible match, "
         "whatever its text",
+        "If " + NO_BASELINE + " Then every update by the user whose text looks the same as the "
+        "agreed text is a possible match, and the outcome stays unknown even when there is none: "
+        "tell the user what you found and ask them to check the item in monday.com (section 14).",
         INCOMPLETE,
         "Until then the outcome stays unknown and the change must not be sent again.",
         "Only a new review that the user explicitly asks for can lead to a new change.",
@@ -284,9 +309,10 @@ SENTINELS = {
         "State in your reply at once, and again in each later reply until the check is "
         "complete, the board, item and group IDs, the agreed name, values or update text with "
         "each value before (a value of more than 200 characters by its first 100 characters and "
-        "its length), the user's `id` from CHECK and, for an update, the baseline update's `id`: "
-        "Branespace keeps only the newest turns, so these statements are what a later check works "
-        "from.",
+        "its length), the user's `id` from CHECK and, for an update, the baseline that the "
+        "review stated (the newest update's `id` or that there was none) or that it is not "
+        "known: a later turn may see older turns only as a summary, so these statements are "
+        "what a later check works from.",
         "So is an agreed change whose result no later reply reports, such as after a turn that "
         "was interrupted or failed.",
         "Any other curl command is forbidden.",
@@ -329,8 +355,8 @@ SENTINELS = {
         "show every match with its ID, `updated_at` and group (`title` and `id`), and say when a "
         "match is outside the reviewed group.",
         "An item with that name that existed before cannot be told apart from a new one",
-        "until a page holds the baseline update of SKILL.md's Changes step 6 or has fewer than 25 "
-        "updates",
+        "until a page holds the baseline update that the review stated (SKILL.md, Changes step "
+        "4) or has fewer than 25 updates",
         "whose `creator.id` is the user's ID from CHECK and that are listed before the baseline "
         "update (all of the user's updates when the baseline page had none), whatever their "
         "text: an earlier update with the same text is never a match, and a new one is not "
@@ -340,6 +366,14 @@ SENTINELS = {
         "remains.",
         "If there was a baseline update and the list ends without it, it was removed: say so "
         "and stop.",
+        "POST_UPDATE without a baseline: if " + NO_BASELINE,
+        "take as possible matches the updates whose `creator.id` is the user's ID from CHECK and "
+        "whose text looks the same as the agreed text, compared as above.",
+        "Without the baseline, an earlier update with that text cannot be told apart from a new "
+        "one, and a new one whose text reads differently could be missed, so the outcome stays "
+        "unknown even when nothing matched: never report that it was probably not created.",
+        "say that the baseline is not known and which pages you read, and ask the user to check "
+        "the item in monday.com.",
         "More to read means a `cursor` that is not null, or a fourth page of 25 updates without "
         "the baseline update.",
         "Exactly one match: it may be the new item or update, or an item with that name that "
@@ -367,8 +401,8 @@ SENTINELS = {
         "reply of an interrupted or failed turn",
         "It runs that check first when the user asks for the change again, and until the check "
         "is complete each reply restates the target, the agreed values with the values before "
-        "and, for an update, the newest update before it, because Branespace passes on only the "
-        "newest turns.",
+        "and, for an update, the newest update before it, because a later turn may see older "
+        "turns only as a summary.",
         "so the Agent shows names and texts as plain text in fenced blocks",
         "the Agent never writes three spaces or three line breaks in a row.",
         "A name or a text never holds the ASCII double quote, and one in `values`, which is JSON "
@@ -379,7 +413,9 @@ SENTINELS = {
         "`/.config/brane-monday/monday.curl`",
         "no name or text holds `\"`, and none in `values` holds `\\`, so that each ends at the "
         "first quote after its key, and none holds three spaces or three line breaks in a row",
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows, and this skill works on macOS and Linux",
+        "On Windows a conversation may run only Windows PowerShell commands, each approved on its "
+        "own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run there.",
         "These are the only limits monday.com enforces.",
         "The token can do everything the user can do, not only what this skill does",
         "it could delete boards and items, change permissions or invite people",
@@ -408,6 +444,14 @@ SENTINELS = {
         "its own",
         "for a new item it looks for the agreed name in every group, since an automation may "
         "have moved the item",
+        "and for an update it counts every update by the user that is newer than the newest "
+        "update named in the review.",
+        "The review names that baseline before the user agrees, because a turn that fails right "
+        "after the change leaves no reply, and counting from a newest update read after the "
+        "change could miss the very update the change posted.",
+        "it never takes a new one: it counts the user's updates with the agreed text, keeps the "
+        "outcome unknown even when there is none, and asks the user to check the item in "
+        "monday.com.",
         "the Agent never writes such characters, nor a space or line break at the start or end "
         "of a name or text",
         "A change that timed out can still land later, so the Agent reads again right before "
@@ -460,13 +504,19 @@ SENTINELS = {
         "Until that check is complete, each reply restates the target and the agreed values with "
         "the values before, and when you ask for the change again, the Agent runs the check "
         "first.",
+        "For an update, it counts your updates that are newer than the one the review named; if "
+        "no message of the Agent's shows that ID any more, for example after a long "
+        "conversation was summarized, it never takes a new one, which could be the update it "
+        "posted, and asks you to check the item in monday.com.",
+        "For an update, it also reads the item's newest updates and names the newest one in the "
+        "review",
         "never the ASCII double quote `\"`, so that text cannot look like the body's own keys in "
         "the approval dialog: use typographic or single quotes instead.",
         "A new name in a change and text and long text values never hold the backslash `\\` "
         "either, because they travel as JSON inside the body.",
         "whose new names and texts hold at most 3,000 characters together, so that its review "
-        "fits what Branespace passes on to later turns, with a value before of more than 300 "
-        "characters shown by its first 200 characters and its length",
+        "fits one short reply, with a value before of more than 300 characters shown by its "
+        "first 200 characters and its length",
         "the names and texts in fenced blocks",
         "the key file is your home folder, such as `/Users/alice`, followed directly by "
         "`/.config/brane-monday/monday.curl`",
@@ -502,6 +552,9 @@ SENTINELS = {
     ),
     AGENTS_MD: (
         "an agreed change whose result no reply reported is an unknown outcome too",
+        "the item's newest update, which the review reads and states before the user agrees, "
+        "and no new baseline is taken after that",
+        "the outcome stays unknown (found 2026-12-04)",
         "never under " + CURL_FOLDERS + ", followed by the byte-exact prefix",
         "`/Users/NAME` or `/home/NAME` followed directly by `/.config/brane-monday/monday.curl`, "
         "never `/Users/Shared`",

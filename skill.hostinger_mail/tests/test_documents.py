@@ -1,15 +1,19 @@
-"""The limits every document states, the figures and claims that must stay out, and the points
-that every document marks as not verified."""
+"""The limits every document states, the figures and claims that must stay out, the points that
+every document marks as not verified, and the numbered setup steps that README.md and setup.md
+share."""
 
 from __future__ import annotations
 
 import re
 import unittest
+from pathlib import Path
 
+from tests.policy import check_address, classify
 from tests.support import (
     AGENTS_MD,
     CATALOG_JSON,
     COMMANDS_MD,
+    CURL_FOLDERS,
     DOCUMENTS,
     MAX_PAGE,
     MAX_SOURCE_SIZE,
@@ -19,9 +23,13 @@ from tests.support import (
     README_MD,
     SAFETY_MD,
     SETUP_MD,
+    SHARED_REASON,
     SKILL_MD,
+    fenced_blocks,
     normalized,
     read_text,
+    request,
+    without_fences,
 )
 from tests.test_sentinels import missing
 
@@ -247,6 +255,317 @@ class DocumentTests(unittest.TestCase):
         }
         for path, phrases in points.items():
             self.assertEqual(missing(path, phrases), [], f"{path.name} lost unverified marks")
+
+# Core's approval dialog and earlier turns as they are today. Since Core commit 73677b440
+# (2026-11-25) the dialog also offers "Allow for this request", which lets the identical
+# command run again without asking until the prompt finishes. Since Core commit 305c0dd10
+# (2026-10-25) Core keeps no fixed window of earlier turns: it replaces them with a summary
+# when a conversation outgrows the model's context budget.
+_CORE_PLUGIN = Path(__file__).resolve().parents[1]
+_CORE_DOCUMENTS = sorted(
+    path
+    for path in _CORE_PLUGIN.rglob("*.md")
+    if "tests" not in path.relative_to(_CORE_PLUGIN).parts
+)
+# Statements about Core that were true before those commits and are not any more.
+_CORE_STALE = (
+    "each approval applies to that one command only",
+    "10 earlier turns",
+    "within 12,000 characters",
+    "next turn fails",
+    "next turn does not start",
+    "refuses to start a turn",
+    "newest turns",
+    "no longer passed on",
+)
+# This skill's commands change something or cost credits, so the user is asked to
+# choose "Approve once" for them.
+# The disclosures, in any letter case: the dialog's three choices, what "Allow for this request"
+# repeats, and the request to choose "Approve once" for every command that changes something.
+_CORE_CHOICES = ('"approve once"', '"allow for this request"', '"deny"')
+_CORE_REPEAT = (
+    "identical command", "run again without asking", "until the current prompt finishes",
+)
+_CORE_CHOOSE = ('choose "approve once" for every', "a second time")
+_CORE_ASK = (
+    'choose "approve once" in the approval dialog for every', 'never "allow for this request"',
+)
+
+
+def _core_normalized(path: Path) -> str:
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def _core_lacks(path: Path, fragments: tuple[str, ...]) -> list[str]:
+    """Return the fragments a document lacks, ignoring letter case and line breaks."""
+    text = _core_normalized(path).lower()
+    return [fragment for fragment in fragments if fragment.lower() not in text]
+
+
+# AGENTS.md keeps its dated record of the old window as history, and a dated correction right
+# after that record gives today's reason. The old window may appear nowhere else.
+_CORE_AGENTS = _CORE_PLUGIN / "AGENTS.md"
+_CORE_WINDOW = ("10 earlier turns", "within 12,000 characters")
+_CORE_FIX = "\n- 2026-12-04 correction to the record above: "
+
+
+def _core_window_records(text: str) -> list[str]:
+    """Return each dated record that names the old window and that the correction follows."""
+    return [
+        record
+        for record in re.findall(r"^- \d{4}-\d{2}-\d{2}.*(?:\n  .+)*", text, re.MULTILINE)
+        if any(phrase in " ".join(record.split()) for phrase in _CORE_WINDOW)
+        and text.split(record, 1)[1].startswith(_CORE_FIX)
+    ]
+
+
+class CoreApprovalChoiceTests(unittest.TestCase):
+    def test_readme_names_both_choices(self) -> None:
+        readme = _CORE_PLUGIN / "README.md"
+        self.assertEqual(_core_lacks(readme, _CORE_CHOICES + _CORE_REPEAT), [])
+
+    def test_writes_ask_for_approve_once(self) -> None:
+        skill_md = next((_CORE_PLUGIN / "skills").glob("*/SKILL.md"))
+        self.assertEqual(_core_lacks(_CORE_PLUGIN / "README.md", _CORE_CHOOSE), [])
+        self.assertEqual(_core_lacks(skill_md, _CORE_ASK), [])
+
+    def test_fragments_ignore_case_and_line_breaks(self) -> None:
+        self.assertTrue(_core_lacks(_CORE_PLUGIN / "README.md", ("not in any readme 7f3a",)))
+        self.assertFalse(
+            _core_lacks(_CORE_PLUGIN / "README.md", tuple(f.upper() for f in _CORE_CHOICES))
+        )
+
+
+class CoreEarlierTurnsTests(unittest.TestCase):
+    def test_no_document_keeps_a_removed_core_rule(self) -> None:
+        for path in _CORE_DOCUMENTS:
+            text = path.read_text(encoding="utf-8")
+            if path == _CORE_AGENTS:
+                for record in _core_window_records(text):
+                    text = text.replace(record, "")
+            text = " ".join(text.split())
+            for phrase in _CORE_STALE:
+                with self.subTest(document=path.name, phrase=phrase):
+                    self.assertNotIn(phrase, text)
+
+    def test_agents_md_corrects_its_record_of_the_old_window(self) -> None:
+        text = _CORE_AGENTS.read_text(encoding="utf-8")
+        records = _core_window_records(text)
+        self.assertEqual(len(records), 1, records)
+        self.assertTrue(records[0].startswith("- 2026-10-16: "), records[0])
+        fix = re.match(r"\n(- .*(?:\n  .+)*)", text.split(records[0], 1)[1])
+        fix_text = " ".join(fix[1].split())
+        for fact in ("305c0dd10", "2026-10-25", "compaction", "summary", "rules are kept"):
+            self.assertIn(fact, fix_text)
+
+
+_STEPS = [
+    "1. Check curl", "2. Create a Mail API token", "3. Limit outgoing mail",
+    "4. Check the environment", "5. Save the token in a curl configuration file",
+    "6. Check it", "7. Tell the Agent the paths", "8. First live use",
+]
+
+
+def _prose(text: str) -> str:
+    return normalized(without_fences(text))
+
+
+def _setup_message(path) -> list[str]:
+    return [block for block in fenced_blocks(read_text(path), "text")
+            if block.startswith("Hostinger Mail setup")]
+
+
+class SetupStepsTests(unittest.TestCase):
+    def test_readme_and_setup_share_the_same_steps(self) -> None:
+        readme, setup = read_text(README_MD), read_text(SETUP_MD)
+        self.assertEqual(re.findall(r"^## ([0-9]+\. .+)$", setup, re.MULTILINE), _STEPS)
+        self.assertEqual(re.findall(r"^### ([0-9]+\. .+)$", readme, re.MULTILINE), _STEPS)
+        for heading in ("Replacing the token", "Removing access"):
+            self.assertIn(f"\n## {heading}\n", setup)
+            self.assertIn(f"\n### {heading}\n", readme)
+        self.assertEqual(len(_setup_message(README_MD)), 1)
+        self.assertEqual(_setup_message(README_MD), _setup_message(SETUP_MD))
+        for text in (readme, setup):
+            normal = normalized(text)
+            for phrase in (
+                "`https://api.mail.hostinger.com/api/v1/`",
+                "Hostinger's MCP server, its `hostinger-mail` command-line tool, its hosting "
+                "API and mailbox passwords are not supported",
+                "Agentic mail in the sidebar, then API (some guides say API access)",
+                "Mailbox access: Selected mailboxes, with only the mailbox or mailboxes the "
+                "Agent should use; never All mailboxes, which also covers every mailbox added "
+                "later.",
+                "Permissions: Manage all SMTP/IMAP actions only; never Manage webhooks.",
+                "Create token shows the token once",
+                "An order holds at most 10 tokens (from Hostinger's hosting API reference).",
+                "in its webmail under Settings, Agentic Mail, API access (from Hostinger's help "
+                "center)",
+                "The token is not read-only: Hostinger offers no read-only token, and Manage all "
+                "SMTP/IMAP actions covers reading, sending, flagging, moving and permanently "
+                "deleting mail and creating, renaming and deleting folders in the chosen "
+                "mailboxes.",
+                "So the token can do everything in those mailboxes, including deleting.",
+                "the mailbox restriction and the allow list of step 3 are",
+                "Hostinger documents no expiry date for these tokens",
+                "carries the whole account's permissions and can create and revoke mail tokens "
+                "and manage every mailbox",
+                "When the allow list has entries, the mailbox can send only to the listed "
+                "addresses or whole domains, and Hostinger recommends it for agents that send "
+                "mail.",
+                "An address on the block list is rejected at send time without a bounce, and "
+                "the block list wins over the allow list (from Hostinger's help article).",
+                "is not verified: step 8 tests it",
+                "need curl 7.83.0 or newer: 7.82.0 added `--json`",
+                "stops with exit code 26 when the `-K` file cannot be opened",
+                "curl 7.82.0 carries on and sends the request without the token",
+                "with no warning under the skill's `-sS`",
+                "8.4.0",
+                "Ubuntu 22.04 ships curl 7.81.0, which is too old",
+                "on Windows a conversation may run only Windows PowerShell commands",
+                "Branespace runs curl without them",
+                "`CURL_HOME` does not matter",
+                "`umask 077`",
+                "`read -rs`",
+                "`case` in the loop keeps the token only when it holds nothing but ASCII "
+                "letters, digits and the characters `.`, `_`, `~`, `+`, `/`, `=`, `|` and `-`, "
+                "listed one by one so that no language setting widens them",
+                "(that every Hostinger Mail API token passes this check is not verified)",
+                "Control-D at the prompt leaves an old file as it was",
+                "Hostinger does not publish the token's format, so the check knows no prefix",
+                "`printf` is built into the shell",
+                "`command rm -f` first removes an old file, or a symbolic link in its place",
+                "`command` skips an alias or a function named `rm`",
+                "Control-C, not Return, to drop it (Control-U would keep it in the shell's",
+                "in ksh, `read -rs` would show the token and save it in the shell history",
+                "`bg` instead of `fg`, the block can spin in the background until",
+                "`kill` with its job number", "pressed Return, the token is now on",
+                "never written through that link",
+                "`>|` writes the new file even when",
+                "`noclobber` option is set",
+                "`chmod 600` keeps it readable only by",
+                "`(` and `)`",
+                "pasted lines one at a time",
+                "would run as a command",
+                "subshell",
+                "Control-C",
+                "`set +x +a`",
+                "`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`",
+                "`POSIX_JOBS`",
+                "`functrace`",
+                "`extdebug`",
+                "Control-Z",
+                "asks again after an empty line",
+                "`fg` typed after Control-Z",
+                "a line of the block pasted a second time",
+                "At the prompt, Control-Z does nothing, and Control-C cancels",
+                "the trap has no effect once",
+                "naming TSTP, a known limit",
+                "`trap - TSTP` after the loop lets Control-Z stop the block again",
+                "`ulimit -c 0` turns off core files for the block",
+                "a race in zsh itself",
+                "If the block prints \"Nothing was saved.\", it has ended without a",
+                "a bash that sets `TMOUT`",
+                "the line after `trap - TSTP` says \"Nothing was saved.\"",
+                "Control-D on an empty line ends it",
+                "`nocasematch` option set, the check also lets through",
+                "has at least 16 characters",
+                '`header = "Authorization: Bearer ..."`',
+                "`HOSTINGER_MAIL_API_TOKEN`",
+                "`drwx------`",
+                "`-rw-------`",
+                "is the skill's ME read",
+                "`ERR_UNAUTHORIZED` (HTTP 401)",
+                "it is wrong, revoked or not a Mail API token",
+                "a new Mail API token if needed (step 2)",
+                "zsh, the default shell on macOS",
+                "without `~`",
+                "`/Users/NAME/.config/brane-hostinger/hostinger.curl` on macOS, or "
+                "`/home/NAME/.config/brane-hostinger/hostinger.curl` on Linux",
+                "ccepts no other place",
+                "is the address of the mailbox the Agent should use, one that the step 6 check "
+                "listed",
+                "only the paths and the address",
+                "`curl` is the output of `command -v curl`. The skill refuses a curl under "
+                + CURL_FOLDERS + ", such as `/.vol`, " + SHARED_REASON + ".",
+                "The Agent restates them in its replies, so that later turns of a long "
+                "conversation still have them",
+                "Hostinger offers no way to regenerate a Mail API token.",
+                "Revoking takes effect at once and cannot be undone (from Hostinger's hosting "
+                "API reference).",
+                "Deleting the key file alone does not end the token.",
+            ):
+                self.assertIn(phrase, normal, phrase)
+        # setup.md also says that the block keeps a shell with errexit open.
+        self.assertIn("the block ends with status 0, which keeps a shell with `errexit` "
+                      "on open", normalized(setup))
+        # The Agent asks for the setup message again when it no longer sees the restated line.
+        for text, asks in ((setup, "asks for"), (readme, "asks you for")):
+            self.assertIn(f"still have them, and {asks} this message again when it no longer "
+                          "sees them.", normalized(text))
+
+    def test_setup_is_written_for_the_user_in_the_third_person(self) -> None:
+        prose = _prose(read_text(SETUP_MD))
+        self.assertNotRegex(prose, r"(?i)\b(you|your|yours|yourself)\b")
+        self.assertIn("The Agent never runs any command on this page", prose)
+        readme = _prose(read_text(README_MD))
+        self.assertRegex(readme, r"\byour own terminal\b")
+        self.assertNotRegex(readme, r"\bthe user (runs|checks|opens|saves|creates|copies)\b")
+
+    def test_first_live_use_reads_before_it_sends(self) -> None:
+        steps = re.search(r"## 8\. First live use\n(.*?)\n## ", read_text(SETUP_MD), re.DOTALL)[1]
+        items = [normalized(item) for item in re.split(r"\n[0-9]+\. ", "\n" + steps)[1:]]
+        self.assertEqual(len(items), 9)
+        for item, phrase in zip(
+            items,
+            ("a ME read, which must show the order and only the chosen mailboxes",
+             "which must show `INBOX` and `INBOX.Sent` with `.` as their delimiter",
+             "a list of the newest messages in `INBOX`", "a read of one message's details",
+             "a source read of a small unread test message",
+             "a text read of another test message, after agreeing that it will be marked read",
+             "a send to another address of the user's own",
+             "a reply to that test email, from its copy in `INBOX.Sent`",
+             "a send to another address of the user's own that is not on the allow list"),
+            strict=True,
+        ):
+            self.assertIn(phrase, item)
+        self.assertIn("which show whether the source read marked it read", items[4])
+        self.assertIn("after checking the review and the approval dialog, of a text with a few "
+                      "characters outside ASCII, then its confirmation in `INBOX.Sent`, which "
+                      "must list no attachments, and a source read of that copy, which must show "
+                      "the agreed subject, recipients and text", items[6])
+        self.assertIn("checking that the reply goes to the same other address", items[7])
+        self.assertIn("which must show the `\\Answered` flag", items[7])
+        self.assertIn("refuses it or answers as sent and drops it (not verified)", items[8])
+        # The README states the same nine steps in one paragraph.
+        readme = normalized(read_text(README_MD))
+        for phrase in ("a ME read, which must show the order and only the chosen mailboxes",
+                       "which must show `INBOX` and `INBOX.Sent` with `.` as their delimiter",
+                       "a list of the newest messages in `INBOX`",
+                       "a read of one message's details",
+                       "a source read of a small unread test message",
+                       "which show whether the source read marked it read",
+                       "a text read of another test message, after agreeing that it will be "
+                       "marked read",
+                       "a send to another address of your own, after checking the review and "
+                       "the approval dialog, of a text with a few characters outside ASCII, "
+                       "then its confirmation in `INBOX.Sent`, which must list no attachments, "
+                       "and a source read of that copy, which must show the agreed subject, "
+                       "recipients and text",
+                       "a reply to that test email, from its copy in `INBOX.Sent`",
+                       "and a new read of the copy's details, which must show the `\\Answered` "
+                       "flag",
+                       "a send to another address of your own that is not on the allow list",
+                       "refuses it or answers as sent and drops it (not verified)"):
+            self.assertIn(phrase, readme)
+
+    def test_setup_message_names_the_paths_and_the_mailbox(self) -> None:
+        (message,) = _setup_message(SETUP_MD)
+        fields = dict(line.split(": ", 1) for line in message.splitlines()[1:])
+        self.assertEqual(list(fields), ["curl", "config", "mailbox"])
+        self.assertEqual(classify(request("ME", curl=fields["curl"], config=fields["config"])),
+                         "ME")
+        self.assertTrue(fields["config"].endswith("/.config/brane-hostinger/hostinger.curl"))
+        check_address(fields["mailbox"])
 
 
 if __name__ == "__main__":

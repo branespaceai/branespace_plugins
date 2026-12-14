@@ -1,6 +1,6 @@
 # Branespace WhatsApp channel
 
-`ai.branespace.channel.whatsapp` 0.2.0 is a standalone R&D plugin for talking to a
+`ai.branespace.channel.whatsapp` 0.3.0 is a standalone R&D plugin for talking to a
 Branespace Agent from your own WhatsApp **Message yourself** chat, including
 one-use phone approvals. It is based on the WhatsApp channel demo 0.1.0 and
 Accepted ADR-170, and follows the iMessage channel plugin's boundaries.

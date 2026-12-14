@@ -354,8 +354,7 @@ SENTINELS = {
         "Not yet run against a live Microsoft account",
         "Choose \"Approve once\" for every command that adds an event, so that no event can be "
         "sent twice without your approval.",
-        "this plugin has not been published to a Registry yet, so for now it is installed from a "
-        "local copy of this repository",
+        "Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins).",
         "An event with the agreed subject and times but without the `transactionId` leaves the "
         "outcome unknown, and the Agent asks you about it.",
         "A place can still hold a meeting's join link or passcode, which the Agent then sees.",

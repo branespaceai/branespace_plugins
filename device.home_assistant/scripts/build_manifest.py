@@ -27,7 +27,7 @@ from ha_runtime.records import (  # noqa: E402
 )
 
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 VIEW_TYPE_ID = "ha.device_tile.contextual.v1"
 EXTERNAL_AUTHORITY_DIGEST = (
     "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8"

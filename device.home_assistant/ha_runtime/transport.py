@@ -24,7 +24,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-USER_AGENT = "branespace-device-home-assistant/0.1.0"
+USER_AGENT = "branespace-device-home-assistant/0.2.0"
 CONNECT_TIMEOUT_SECONDS = 8.0
 READ_TIMEOUT_SECONDS = 8.0
 MAX_REQUESTS_PER_CALL = 7

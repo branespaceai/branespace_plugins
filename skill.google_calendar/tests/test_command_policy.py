@@ -250,8 +250,9 @@ SENTINELS = {
     ),
     README_MD: (
         "Core's local computer resource plugins run on macOS"
-        " (`ai.branespace.provider.computer.local_macos`) and Linux"
-        " (`ai.branespace.provider.computer.local_linux`), but this skill works only on macOS"
+        " (`ai.branespace.provider.computer.local_macos`), Linux"
+        " (`ai.branespace.provider.computer.local_linux`) and Windows"
+        " (`ai.branespace.provider.computer.local_windows`), but this skill works only on macOS"
         " today",
         "choose Always Allow only when the dialog names gog",
         "Ignore any `gog auth` line in gog's error message",

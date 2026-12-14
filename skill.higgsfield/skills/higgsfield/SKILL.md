@@ -29,16 +29,18 @@ cannot do it and that they can use the Higgsfield console themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell, or no
-   computer, tell the user this skill cannot run here and stop. Core's local
-   computer resource runs on macOS. Its Linux and Windows computer resources
-   are R&D candidates that start only on the exact environments they were
-   tested on: the Linux one on two container runtimes, neither known to
-   provide the /usr/bin/python3 that this skill's Agent commands need, and
-   the Windows one on Windows Server 2025; Agent turns admit only the
-   executable /usr/bin/env, which Windows does not have. So this skill's
-   Agent commands are supported only on macOS today; on Linux and Windows
-   only its terminal steps are.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's local computer resource runs on macOS. Its
+   Linux and Windows computer resources start only on their supported
+   environments: the Linux one, which has not yet run this
+   skill's Agent commands, where Branespace runs on a Python build it has
+   verified, and the Windows one on Windows 10 or later or Windows Server
+   2016 or later, on x86-64 or ARM64 and not on a domain controller, tested
+   only on Windows Server 2025. There a conversation may run only Windows
+   PowerShell commands, each approved on its own, not the /usr/bin/env
+   commands this skill uses. So this skill's Agent commands are supported
+   only on macOS today; on Linux and Windows only its terminal steps are.
 2. **Setup is the user's.** The user creates their own Higgsfield API key and
    saves it with `signin` in their own terminal ([setup.md](setup.md)).
    Never ask for, read, print or store a key, and never read, list, copy or
@@ -57,6 +59,11 @@ cannot do it and that they can use the Higgsfield console themselves.
 5. **Earlier turns.** Each turn sees only earlier user and assistant text, not
    command output. Reuse a receipt ID only if it appears verbatim in an
    earlier message; otherwise run `receipts`.
+6. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every `hf_write.py` command, never "Allow for this request",
+   which would let the identical command, with the same arguments in the same
+   folder, run again without asking until the current prompt finishes. Say so
+   in each agreement and before each cancel.
 
 ## Command shape
 
@@ -371,14 +378,13 @@ Higgsfield's terms bind the user, and through them these rules bind you:
 
 ## Answers
 
-Keep each answer under about 3,000 characters, because a long answer can make
-the next turn fail; the agreement is the only exception, at most about
-4,700 with a 2,000-character prompt. Restate the receipt IDs each answer
-relies on. Never write a URL.
-Write money amounts as a number followed by USD, such as 0.50 USD.
-Branespace reads a dollar sign followed by letters, or by digits joined to
-letters or a dash, such as $5k or $10-20, as the name of a skill and refuses
-the whole message.
+Keep each answer under about 3,000 characters, because long answers fill the
+model's context budget sooner; the agreement is the only exception, at most
+about 4,700 with a 2,000-character prompt. Restate the receipt IDs each
+answer relies on. Never write a URL. Write money amounts as a number followed
+by USD, such as 0.50 USD. Branespace reads a dollar sign followed by letters,
+or by digits joined to letters or a dash, such as $5k or $10-20, as the name
+of a skill and refuses the whole message.
 
 ## Other tools
 

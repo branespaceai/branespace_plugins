@@ -270,8 +270,8 @@ USER_WORDS = {
 SAMPLES = {"TOOL": "search_emails", "ARGS": '{"query":"invoice"}', "RECEIPT_ID": "0123456789abcdef"}
 SAMPLES.update(STAMP="d-" + "0" * 32, CODE="ABCDEFGHJK")
 RELEASE_STATUS = (
-    "Release status: an R&D candidate intended for the Branespace Registry; Core cannot yet"
-    " install packages from the Registry, so for now it is installed from a local folder."
+    "Install a signed release through the [Branespace Registry]"
+    "(https://registry.branespace.ai/plugins), or use a local source folder for development."
 )
 D3_STATEMENTS = (
     "Mailopoly processes every email with AI from several providers, with no opt-out, and says it"
@@ -283,7 +283,7 @@ D3_STATEMENTS = (
     "You choose Mailopoly yourself. This skill works with Mailopoly. It is not made or endorsed by"
     " Mailopoly.",
     "Everything a command prints goes to the Agent's model provider.",
-    "R&D candidate: not yet run against a live Mailopoly account.",
+    "Not yet run against a live Mailopoly account.",
 )
 RESIDUAL_RISK = (
     "With one read-and-write sign-in, a read tool that secretly writes is caught only by its wording"
@@ -293,11 +293,17 @@ RESIDUAL_RISK = (
     " the rest."
 )
 PLATFORM_PHRASES = (
-    "Core's computer resource runs on macOS and Linux",
-    "Windows has none",
+    "Core's computer resource runs on macOS, Linux and Windows",
+    "on Windows a conversation may run only Windows PowerShell commands",
     "On Linux the skill is untested",
-    "starts only on the one container runtime it was tested on",
-    "that image has no `/usr/bin/python3`",
+    "Core's Linux computer resource starts only where",
+    "starts only where Branespace runs on a Python build it has verified",
+)
+# Platform claims that Core no longer bears out; no user-facing document may make them.
+STALE_PLATFORM_PHRASES = (
+    "container runtime",
+    "No other Linux system has Core's computer resource",
+    "the skill loads",
 )
 OK_KEYS = sorted(
     ["calls", "command", "coverage", "data", "exit", "schema", "status", "truncated", "untrusted"]

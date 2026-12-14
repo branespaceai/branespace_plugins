@@ -27,7 +27,10 @@ RUN_RECORD = (
     "that could print one"
 )
 EGRESS = "everything mcporter prints goes to the selected model provider, so read only what the task needs."
-PLATFORM = "Core's computer resource runs on macOS and Linux, but"
+PLATFORM = (
+    "Core's computer resource runs on macOS, Linux and Windows, but on Windows a conversation may "
+    "run only Windows PowerShell commands, not the `/usr/bin/env` commands this skill uses."
+)
 # The hardening the sibling reviews found, ported on 2026-10-16: an agreed draft that no later
 # reply reports, the paths restated within Branespace's history window, and the texts that the
 # review's fenced blocks or the approval dialog could misshow.
@@ -43,13 +46,13 @@ AGAIN = (
     "found; review the new one only if the user then still asks for it."
 )
 HISTORY = (
-    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and "
-    "the next turn fails when the newest turn alone is longer"
+    "When a conversation outgrows the model's context budget, Branespace replaces earlier turns "
+    "with a summary, which may not keep exact values"
 )
 RESTATE = (
     "These include MCPORTER, or the NODE and CLI_JS pair, and CONFIG: restate them verbatim, in "
     "one short line, in every reply that shows a review or reports a command's result, so that "
-    "later turns still have them when the setup message is no longer passed on."
+    "later turns still have them when the setup message survives only in a summary."
 )
 PADDING = (
     "SUBJECT and BODY never hold three spaces in a row, and BODY never three line breaks in a "
@@ -78,8 +81,9 @@ SENTINELS = {
         "one reply and offer the rest, and restate in each reply the facts that a later turn "
         "will need.",
         RESTATE,
-        "If neither the setup message nor such a line of yours is visible, ask the user to send "
-        "the setup message again and run nothing until they do.",
+        "A summary is not such a message or line: if neither the setup message nor such a line "
+        "of yours is visible, ask the user to send the setup message again and run nothing "
+        "until they do.",
         "or as an earlier message of yours restated it (item 5)",
         f"MCPORTER, node's path and the `dist/cli.js` path are never under {FOLDERS}, "
         f"{SHARED_REASON}: if the setup message names such a path, tell the user that this skill "
@@ -101,7 +105,7 @@ SENTINELS = {
         "If the user's subject has one, suggest typographic quotes, such as U+201C and U+201D, "
         "or single quotes instead, and say so in the review.",
         "BODY, the last key, may hold it.",
-        "BODY is 1 to 3,000 characters of plain text, line breaks allowed, written `\\n` in the "
+        "BODY is 1 to 5,000 characters of plain text, line breaks allowed, written `\\n` in the "
         "JSON string, so that a review fits in one reply (Before the first command, item 5).",
         "You must never send, schedule, undo, update or discard anything, trash, archive, label "
         "or mark mail, unsubscribe, create events or reminders, change Superhuman's "
@@ -283,12 +287,12 @@ SENTINELS = {
         f"None of these paths is ever under {FOLDERS}, {SHARED_REASON}.",
         "An agreed draft whose result no later reply reports, such as after a turn that was "
         "interrupted or failed, is such an outcome: Branespace keeps no reply of such a turn.",
-        "State in your reply at once, and again in each later reply until the check is complete, "
-        "the account, whether it is a new draft or a reply, the recipients and subject of a new "
-        "draft or the thread's ID and subject of a reply, and the opening of the body, its first "
-        "200 characters or all of it when shorter, in a fenced `text` block as in the review: "
-        "Branespace keeps only the newest turns, so these statements are what a later check "
-        "works from.",
+        "State in your reply at once, and again in each later reply until the check is "
+        "complete, the account, whether it is a new draft or a reply, the recipients and "
+        "subject of a new draft or the thread's ID and subject of a reply, and the opening of "
+        "the body, its first 200 characters or all of it when shorter, in a fenced `text` block "
+        "as in the review: a later turn may see older turns only as a summary, so these "
+        "statements are what a later check works from.",
         "Once no earlier message shows the agreed body, step 3 compares that opening instead of "
         "the whole body: say so when you report what you found.",
         "So is an agreed draft whose result no later reply reports, such as after a turn that "
@@ -334,16 +338,16 @@ SENTINELS = {
         # Ported on 2026-10-16.
         "and an agreed draft whose result no reply reports is unclear too, because Branespace "
         "keeps no reply of an interrupted or failed turn",
-        "It runs that check first when the user asks for the draft again, and until the check is "
-        "complete each reply restates the account, the recipients or thread, the subject and the "
-        "opening of the body, because Branespace passes on only the newest turns.",
+        "It runs that check first when the user asks for the draft again, and until the check "
+        "is complete each reply restates the account, the recipients or thread, the subject and "
+        "the opening of the body, because a later turn may see older turns only as a summary.",
         "the Agent never writes three spaces or three line breaks in a row.",
         "A subject never holds the ASCII double quote, so that text inside it cannot look like "
         "the draft's own `body` in the dialog; the body is the last key, so a quote inside it "
         "could only look like a key that the draft does not have.",
         "the subject has no `\"` inside it, so that it ends at the first `\"` after its key, and "
         "neither the subject nor the body holds three spaces or three `\\n` in a row",
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows",
         "supported only on macOS today",
         "These are the only limits Superhuman enforces",
         "no mail or read-only scope",
@@ -434,7 +438,7 @@ SENTINELS = {
         "thread, the subject and the opening of the body, and when you ask for the draft again, "
         "the Agent runs the check first.",
         "and the exact text as plain text in fenced blocks",
-        "a plain-text body of 1 to 3,000 characters, so that a review fits in one reply",
+        "a plain-text body of 1 to 5,000 characters, so that a review fits in one reply",
         "Your approval of each command is the real gate.",
         "Branespace Core does not store them",
         RUN_RECORD,
@@ -499,8 +503,9 @@ SENTINELS = {
         "prompt injection.",
         '`allowedTools` with exactly the ten tools and one write tool, `"imports": []` and no '
         "`${`",
-        "state plainly that Core's computer resource runs on macOS and Linux and that the skill "
-        "is supported only on macOS today",
+        "state plainly that Core's computer resource runs on macOS, Linux and Windows, that the "
+        "skill cannot run on Windows, where a conversation may run only Windows PowerShell "
+        "commands, and that it is supported only on macOS today",
         "At most 15 entries per directory and about 650 lines per file",
         "It reads the draft back, compares it and reports every difference, never fixing one.",
         "Plugins never change Core.",

@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.fireworks",
+  "summary": "Open-model inference on Fireworks AI with your own API key.",
+  "description": "Text, image and schema-validated inference through Fireworks AI's OpenAI-compatible chat API, plus local function tools for compatible models. Prompts, attached images, tool definitions and tool results are sent to api.fireworks.ai with your Fireworks API key. Fireworks says it does not log or store prompts or generations for open models unless you opt in. Lists Fireworks' serverless chat models; you can also enter a model resource name. This plugin works with Fireworks AI. It is not made or endorsed by Fireworks AI. Not yet run against a live Fireworks AI account."
+}

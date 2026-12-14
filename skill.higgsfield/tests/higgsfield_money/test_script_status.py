@@ -14,7 +14,7 @@ DATA_KEYS = ["receipt", "request_id", "profile", "kind", "status", "outputs", "e
 DATA_KEYS += ["error_cut", "error_redacted", "fence", "reads", "waited_seconds", "checked"]
 DATA_KEYS = sorted(DATA_KEYS + ["cancellation", "next"])
 GET_HEADERS = {"Accept": "application/json", "Accept-Encoding": "identity"}
-GET_HEADERS.update({"User-Agent": "branespace-skill-higgsfield/0.1.0"})
+GET_HEADERS.update({"User-Agent": "branespace-skill-higgsfield/0.2.0"})
 GET_HEADERS["Authorization"] = "Key " + S.FAKE_KEY_ID + ":" + S.FAKE_SECRET
 IMAGE = "https://cdn.example.com/out/1.png"
 PROMPTS = ("A red fox in the snow at dawn", "A quiet harbor at dusk", "A lighthouse in a storm")

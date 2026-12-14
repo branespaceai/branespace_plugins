@@ -83,6 +83,18 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(chat=chat, alias=alias):
                 self.admit(message(self.now, chat=chat, chat_alt=alias))
 
+    def test_message_older_than_100_seconds_is_refused_before_core_rechecks_it(self):
+        # Core refuses evidence older than 120 seconds when it checks again slightly later.
+        live_at = self.now - timedelta(minutes=10)
+        for age in (90, 110):
+            stamp = int((self.now - timedelta(seconds=age)).timestamp())
+            payload = message(self.now, timestamp=stamp)
+            if age < 100:
+                admit_text(payload, route=ROUTE, live_at=live_at, now=self.now)
+                continue
+            with self.subTest(age=age), self.assertRaises(InvalidEvidence):
+                admit_text(payload, route=ROUTE, live_at=live_at, now=self.now)
+
     def test_fail_closed_on_each_evidence_dimension(self):
         old = int((self.now - timedelta(minutes=5)).timestamp())
         future = int((self.now + timedelta(minutes=5)).timestamp())

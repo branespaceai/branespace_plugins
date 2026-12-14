@@ -12,7 +12,7 @@ The plugin's activated runtime publishes one pure public-metadata adapter for
 that generic type, `ai.branespace.integration.stripe.oauth.public_metadata`.
 Choose it under **Client identity > Metadata adapter** for native client
 registration (step 4) and again under **Sign-in preferences** for the separate
-sign-in review (step 5). Core also offers MCP Connections’ generic adapter.
+sign-in review (step 5). Core also offers MCP Connections' generic adapter.
 Stripe's adapter pins the protected resource `https://mcp.stripe.com`, the
 issuer `https://access.stripe.com/mcp` and its exact authorization, token and
 advertised registration endpoints. A mismatch stops the reviewed operation.

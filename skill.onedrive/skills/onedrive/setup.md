@@ -35,13 +35,16 @@ ortie --version
 
 The first line is the project's Homebrew tap; which version it installs is
 not verified. Alternatively, the user downloads the archive for the computer
-from <https://github.com/pimalaya/ortie/releases/tag/v3.0.0> and unpacks
-the `ortie` program into a folder such as `~/.local/bin`. The project's
+from <https://github.com/pimalaya/ortie/releases/tag/v3.0.0> and unpacks the
+`ortie` program into a folder such as `~/.local/bin`. The project's
 `install.sh` script downloads the newest release without checking it, so it
 is not recommended here. Ortie runs only in the user's own terminal, so its
 path never reaches the skill. Ortie 3.0.0 changed its configuration and
-commands from 2.x; with an older Ortie, these steps may not work. Windows
-has no Branespace computer resource, so the skill cannot run there.
+commands from 2.x; with an older Ortie, these steps may not work. Core's
+computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+run there.
 
 ## 3. Check the environment
 

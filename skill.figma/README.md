@@ -18,7 +18,7 @@ script; only a computer command you approve does.
 
 Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins), or use a local source folder for development.
 
-Status: R&D candidate 0.1.0, written against Figma's REST API documentation
+Status: R&D candidate 0.2.0, written against Figma's REST API documentation
 as of October 2026. It has not been run against a live Figma account; see
 [Limitations](#limitations-and-unverified-items).
 
@@ -205,9 +205,12 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every command is a separate computer operation. The Web Shell asks "Allow
-this computer operation?" and shows the exact executable, every argument and
-the folder; each approval applies to that one command only. Before approving,
-check that:
+this computer operation?", shows the exact executable, every argument and the
+folder, and offers "Approve once", "Allow for this request" and "Deny".
+"Approve once" applies to that one command only. "Allow for this request"
+lets the identical command, with the same arguments in the same folder, run
+again without asking until the current prompt finishes; a new prompt asks
+again. Before approving, check that:
 
 - the executable is `/usr/bin/env`, the first argument is your
   interpreter, and the next three are exactly `-I`, `-S` and `-B`;
@@ -238,19 +241,22 @@ needs two or three.
 ## Platforms
 
 - The script is portable Python 3.9 or later for macOS and Linux.
-- Core's computer resource runs on macOS and Linux; Windows has none yet. On
-  Windows the skill loads, but its commands cannot run, and Windows has no
-  `/usr/bin/env`, so no Windows command shape exists.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses. Windows is not
+  supported: Core prepares a skill's copy for a turn only on POSIX systems,
+  and Windows has no `/usr/bin/env`, so no Windows command shape exists.
 - Linux is plausible but untested: on Linux this skill has so far run only
   its `check` command, in a test container. Core's Linux computer resource
   (`ai.branespace.provider.computer.local_linux`) is itself an R&D candidate
-  that today starts only on the one Linux runtime it was tested on, a
-  container. There its execution code, called directly rather than from a
-  conversation, ran this skill's exact command shape through `/usr/bin/env`,
-  with `HOME` set to the account's home folder and the same sealed `PATH` as
-  on macOS, and `check` passed with the system's certificate authorities
-  loaded. No command has contacted Figma there, so TLS to Figma from Linux is
-  unverified, as it is from macOS.
+  that starts only where Branespace runs on a Python build it has verified,
+  such as the one delivered with Branespace. In the test container its
+  execution code, called directly rather than from a conversation, ran this
+  skill's exact command shape through `/usr/bin/env`, with `HOME` set to the
+  account's home folder and the same sealed `PATH` as on macOS, and `check`
+  passed with the system's certificate authorities loaded. No command has
+  contacted Figma there, so TLS to Figma from Linux is unverified, as it is
+  from macOS.
 - That container has no `/usr/bin/python3`, only `/usr/local/bin/python3`;
   give the Agent whichever absolute path your computer has.
 - Channel routes, such as a phone channel, admit only a shell, so the skill

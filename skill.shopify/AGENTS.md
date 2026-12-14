@@ -41,7 +41,7 @@
   per command, and `/admin/api/2026-10/graphql.json` with the fixed queries of
   `shopify_model.py` and their exact variables. No proxy, no redirect, no
   retry, no sleep, at most 7 requests, and no other method, path, host or
-  GraphQL. No 0.1.0 script holds a write document.
+  GraphQL. No script holds a write document.
 - **Scopes.** Every network command reads the Identity query first, after
   its token request and before any resource query, and stops with
   `scope_excess` when any scope outside `read_products`, `read_inventory`,
@@ -63,18 +63,21 @@
   note, tag, custom attribute, transaction or refund field; the field
   allow-list in the tests is exact. Orders stay within the 60-day cutoff on
   every page, and line items without a variant print no title or SKU.
-- **Local writes.** None. 0.1.0 stores no state, cache, receipt or artifact.
+- **Local writes.** None. It stores no state, cache, receipt or artifact.
 - **Output.** Two lines per command, the script line with both digests and
   one result object, or only the result line when the prefix or environment
   check refuses; ASCII-escaped, under 65,536 bytes, with a fixed message per
   error code, and nothing on stderr. The README's `Script SHA-256` and
   `Model SHA-256` lines match the shipped files (tested), so any script
   change also changes the README and the version.
-- **Release status.** Owner decision D14 of 2026-10-01: the skill is an R&D
-  candidate intended for the Branespace Registry. `README.md` and
-  `catalog.json` each carry the one release-status sentence that
-  `tests/support.py` pins, and name the Registry nowhere else; change all
-  three together when the status changes.
+- **Release status.** Owner decision D14 of 2026-10-01 made the skill an R&D
+  candidate intended for the Branespace Registry, and it is now in Core's
+  0.1.0 Registry lock
+  (`docs/release/locks/0.1.0/official-plugin-archives.json`, line 1:
+  `ai.branespace.skill.shopify` 0.1.0). Since the owner's catalog rewrite of
+  2026-11-30, `catalog.json` carries no release status and names no
+  Registry, and `README.md`'s one install sentence, which `tests/support.py`
+  pins, is the only place that names it. Change them together.
 - **Never widen without an owner decision.** Any write, including the
   reviewed product-note field of the design, other documents,
   fields or GraphQL types, other scopes, customers or `read_all_orders`,
@@ -99,10 +102,12 @@
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
   Name an operating system only for something specific to it, and state the
-  platform status plainly: Core's computer resource runs on macOS and Linux,
-  and Windows has none. On Linux the skill is untested: Core's Linux computer
-  resource starts only on the one container runtime it was tested on, and
-  that image has no `/usr/bin/python3`.
+  platform status plainly: Core's computer resource runs on macOS, Linux and
+  Windows, but on Windows a conversation may run only Windows PowerShell
+  commands, each approved on its own, not the `/usr/bin/env` commands this
+  skill uses, so the skill cannot run there. On Linux the skill is untested:
+  Core's Linux computer resource starts only where
+  Branespace runs on a Python build it has verified.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; `shopify_admin.py` stays within 900 lines and
   `shopify_model.py` within 400, each under 64 KiB. No directory below the

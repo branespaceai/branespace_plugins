@@ -1,6 +1,6 @@
 # Branespace Telegram channel
 
-`ai.branespace.channel.telegram` 0.2.0 is a standalone R&D plugin for talking to
+`ai.branespace.channel.telegram` 0.3.0 is a standalone R&D plugin for talking to
 a Branespace Agent from your private chat with your own Telegram bot, including
 one-use approvals. It is based on the Telegram channel demo 0.1.0 and Accepted
 ADR-170, and follows the iMessage, WhatsApp and Slack channel plugins' boundaries.
@@ -13,7 +13,7 @@ Core rehearsal use in-process fakes of the Bot API.
 
 Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
 To install from a development checkout, pass the parent `branespace_plugins`
-directory and Core’s `plugins` directory as explicit source roots.
+directory and Core's `plugins` directory as explicit source roots.
 
 ## Platforms
 
@@ -33,18 +33,23 @@ BotFather** button depends on the computer running Branespace:
 
 The unit tests pass on macOS and on Linux (a `python:3.14-slim` container).
 
-At the time of writing, Core itself limits use outside macOS:
+Pairing needs an Agent Profile whose computer resource is ready and advertises
+a shell. Core provides one on macOS, Linux and Windows; on Linux, Core's
+computer resource starts only where Branespace runs on a Python build it has
+verified.
 
-- The **Bot token** field on the module page stores the token in Core's
-  credential vault, which Core provides only on macOS (the Keychain). On Linux
-  and Windows, Core can instead read the token from the backend's environment
-  through a read-only reference such as `env:TELEGRAM_BOT_TOKEN`, entered under
-  **System > Settings > Connections**, **Use an existing vault reference**, or
-  passed with `--secret-refs-json`. Programs running as your user can read that
-  environment. This path has not been exercised with this plugin.
-- Pairing needs an Agent Profile with a computer resource, which Core provides
-  only on macOS.
-- Core does not yet install plugins on Windows.
+The **Bot token** field on the module page stores the token in Core's
+credential vault: the macOS Keychain, an encrypted vault for your account on
+Windows, and on Linux the Secret Service of the desktop session that the
+Branespace backend runs in, which must already be running with its default
+collection unlocked. Where the vault is unavailable, such as on a Linux server
+without a desktop session, Core can instead read the token from the backend's
+environment through a read-only reference such as `env:TELEGRAM_BOT_TOKEN`,
+entered under **System > Settings > Connections**, **Use an existing vault
+reference**, or passed with `--secret-refs-json`. Programs running as your user
+can read that environment. This path has not been exercised with this plugin.
+
+Core installs plugins on Windows, but this plugin has not yet run there.
 
 ## Setup
 
@@ -63,7 +68,8 @@ Open **System > Modules > Telegram** in the matching Web Shell:
    reading, cannot be used, and this plugin never changes either.
 4. Paste the token into the **Bot token** field on the Telegram module page.
    Branespace stores it as the default **Telegram Bot** connection secret; the
-   plugin's setup never sees it. On Linux and Windows, see Platforms.
+   plugin's setup never sees it. Where Core's credential vault is unavailable,
+   see Platforms for the alternative.
 5. In Telegram, open your bot and tap **Start** or send it any message. Within a
    day, choose **Another account**, **Choose a conversation**, your name and a
    saved Agent Profile. Review submission, replies and approval-detail disclosure

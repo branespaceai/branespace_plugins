@@ -268,10 +268,11 @@ update whose result no later reply reports, such as after a turn that was
 interrupted or failed: Branespace keeps no reply of such a turn. State in your
 reply at once, and again in each later reply until the check is complete, the
 schema and table, the full key, the reviewed revision N and each changed
-column with its agreed value: Branespace keeps only the newest turns, so these
-statements are what a later check works from. Check by reading the row again
-with "read row", tell the user what you found and ask. Exception: after HTTP
-401 or a body with `PGRST301`, `PGRST303` or `JWT expired`, do not read the
-row now. Ask the user to run their refresh routine (see the 401 row). Once
-they confirm, read the row again before anything else. Until then the outcome
-stays unknown and the update must not be sent again.
+column with its agreed value: a later turn may see older turns only as a
+summary, so these statements are what a later check works from. Check by
+reading the row again with "read row", tell the user what you found and ask.
+Exception: after HTTP 401 or a body with `PGRST301`, `PGRST303` or
+`JWT expired`, do not read the row now. Ask the user to run their refresh
+routine (see the 401 row). Once they confirm, read the row again before
+anything else. Until then the outcome stays unknown and the update must not be
+sent again.

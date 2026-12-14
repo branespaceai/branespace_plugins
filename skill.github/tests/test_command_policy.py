@@ -18,16 +18,19 @@ from tests.support import (
     EXCLUDED_FIELDS,
     FIELD_LISTS,
     FOLDER_JQ,
+    HOSTNAME,
     ISSUE_LIST_FIELDS,
     ISSUE_VIEW_FIELDS,
     MAX_BODY_BYTES,
     MAX_TITLE,
     METHOD_GET,
+    PINNED_REPO,
     PR_LIST_FIELDS,
     PR_VIEW_FIELDS,
     RAW_HEADER,
     README_MD,
     REPO_LIST_FIELDS,
+    REPO_OPTION,
     REPO_VIEW_FIELDS,
     RUN_LIST_FIELDS,
     RUN_VIEW_FIELDS,
@@ -36,6 +39,7 @@ from tests.support import (
     SHA_HEADER,
     SKILL_MD,
     TAILS,
+    UNPINNED,
     USER_TERMINAL_COMMANDS,
     WITH_COMMENTS,
     WRITES,
@@ -52,7 +56,7 @@ from tests.test_sentinels import NOTHING_SENT
 
 DOCUMENTS = (SKILL_MD, COMMANDS_MD, SAFETY_MD, SETUP_MD, README_MD, AGENTS_MD, CATALOG_JSON)
 _SPAN = re.compile(r"`([^`]+)`")
-_REPO = "--repo=OWNER/REPO"
+_REPO = REPO_OPTION
 _SHA = "0123456789abcdef0123456789abcdef01234567"
 _MARKER = "\n\n<!-- branespace-github:20261001-1430-kqzv -->"
 # gh 2.96.0 InitEditorMode, reached only from `issue create` among the allowed forms.
@@ -69,13 +73,15 @@ _CHECKLIST = (
     "the executable is `/usr/bin/env`",
     "gh path",
     "spelled in full",
-    "`--repo=` names the repository",
-    "with no host and no url",
+    "`--repo=` names `github.com/` and then the repository",
+    "with no other host and no url",
+    "`repo list` names only the owner and no host",
     "the owner starts with a letter or digit, never with `-`",
     "bare numbers, with no `#`, url or branch name",
     "one of the documented ones for that command",
     "exactly the documented field list",
     _SEARCH_CHECK.lower(),
+    "for `api`, the next argument is exactly `--hostname=github.com`",
     "starts with `repos/owner/repo/`",
     "exactly `--method=get`",
     "with no three spaces or three `\\n` in a row, ending with the marker line",
@@ -122,6 +128,8 @@ PERMITTED_MENTIONS = {
             "auth refresh": 1,
             # The prefer_editor_prompt error that means nothing was sent.
             "--editor": 1,
+            # gh 2.97.0 and later suggest it when they refuse escape sequences; never added.
+            "--allow-escape-sequences": 1,
         }
     ),
     COMMANDS_MD: Counter(
@@ -155,6 +163,8 @@ PERMITTED_MENTIONS = {
             "auth login": 1,
             # The prefer_editor_prompt row: the fix the user runs in their own terminal.
             "config set": 1,
+            # Section 7: gh 2.97.0 and later suggest it when they refuse a diff; never added.
+            "--allow-escape-sequences": 1,
         }
     ),
     SAFETY_MD: _CHECKLIST_MENTIONS
@@ -171,6 +181,8 @@ PERMITTED_MENTIONS = {
             "--show-token": 1,
             "auth login": 1,
             "auth refresh": 1,
+            # gh 2.97.0 and later refuse escape sequences; the option is never added.
+            "--allow-escape-sequences": 1,
         }
     ),
     SETUP_MD: _TOKEN_ADVICE
@@ -187,8 +199,10 @@ PERMITTED_MENTIONS = {
             "auth login": 1,
         }
     ),
-    # The setup the skill never runs, and the commands that need an owner decision.
-    AGENTS_MD: _DONT_RUN_SETUP + Counter({"pr checks": 1, "search": 1}),
+    # The setup the skill never runs, the commands that need an owner decision, and the two
+    # options of gh 2.97.0 and 2.99.0 that are forbidden by name.
+    AGENTS_MD: _DONT_RUN_SETUP
+    + Counter({"pr checks": 1, "search": 1, "--allow-escape-sequences": 1, "--attach": 1}),
     CATALOG_JSON: Counter(),
 }
 # Exact gh commands and options SKILL.md's Forbidden section must name.
@@ -297,6 +311,55 @@ class AllowlistTests(unittest.TestCase):
         for name in ("body", "comments", "files"):
             for fields in (ISSUE_LIST_FIELDS, PR_LIST_FIELDS, RUN_LIST_FIELDS, REPO_LIST_FIELDS):
                 self.assertNotIn(name, fields.split(","), (name, fields))
+
+    def test_every_form_but_repo_list_names_github_com(self) -> None:
+        # gh sends a command that names no host to its default host, which is the only host it
+        # is signed in to when that is not github.com; `repo list` cannot name one.
+        for name, tail in {**TAILS, "check new issue": CHECK_NEW_ISSUE}.items():
+            pinned = [arg for arg in tail if arg in (PINNED_REPO, REPO_OPTION, HOSTNAME)]
+            if name in UNPINNED:
+                self.assertEqual(tail[:2], ("repo", "list"), name)
+                self.assertFalse(any("github.com" in arg for arg in tail), name)
+                continue
+            self.assertEqual(len(pinned), 1, name)
+            others = [
+                arg for arg in tail
+                if "OWNER/REPO" in arg and arg not in pinned and not arg.startswith("repos/")
+            ]
+            self.assertEqual(others, [], name)
+
+    def test_unpinned_or_other_hosts_are_rejected(self) -> None:
+        # Mutations of every pinned form: the host dropped, changed, cased differently, given
+        # as a URL, or moved.
+        variants = {
+            PINNED_REPO: ("OWNER/REPO", "github.example.com/OWNER/REPO",
+                          "GitHub.com/OWNER/REPO", "www.github.com/OWNER/REPO",
+                          "https://github.com/OWNER/REPO"),
+            REPO_OPTION: ("--repo=OWNER/REPO", "--repo=github.example.com/OWNER/REPO",
+                          "--repo=GITHUB.COM/OWNER/REPO", "--repo=www.github.com/OWNER/REPO",
+                          "--repo=https://github.com/OWNER/REPO",
+                          "--repo=github.com/github.com/OWNER/REPO"),
+            HOSTNAME: ("--hostname=github.example.com", "--hostname=GitHub.com",
+                       "--hostname=api.github.com", "--hostname"),
+        }
+        for name, tail in {**TAILS, "check new issue": CHECK_NEW_ISSUE}.items():
+            if name in UNPINNED:
+                continue
+            (index,) = [i for i, arg in enumerate(tail) if arg in variants]
+            for other in variants[tail[index]]:
+                mutated = (*tail[:index], other, *tail[index + 1 :])
+                with self.assertRaises(AssertionError, msg=(name, other)):
+                    classify(("GH", *mutated))
+            if tail[index] == HOSTNAME:
+                dropped = (*tail[:index], *tail[index + 1 :])
+                moved = (*dropped, HOSTNAME)
+                for mutated in (dropped, moved):
+                    with self.assertRaises(AssertionError, msg=(name, mutated)):
+                        classify(("GH", *mutated))
+        # `repo list` cannot take a host in front of OWNER.
+        with self.assertRaises(AssertionError):
+            classify(("GH", "repo", "list", "github.com/octo", "--limit=30",
+                      "--json=" + REPO_LIST_FIELDS))
 
     def test_documents_never_request_excluded_fields(self) -> None:
         for path in (SKILL_MD, COMMANDS_MD, SAFETY_MD, README_MD):
@@ -421,6 +484,8 @@ class SkillShapeTests(unittest.TestCase):
             "`-R`",
             "`--paginate`",
             "add --web to it",
+            "`gh api --hostname=github.example.com repos/o/r`",
+            "use `--hostname` here",
         )
         for text in flagged:
             self.assertTrue(forbidden_mentions(text), text)
@@ -428,6 +493,7 @@ class SkillShapeTests(unittest.TestCase):
             "`gh issue view 17 --repo=o/r --json=number,title`",
             "`issue view` `pr diff` `run list` `run view` `api` `pr comment`",
             "`--repo=OWNER/REPO` `--search=` `--name-only` `--method=GET` `--author=@me`",
+            "`--hostname=github.com` and `--repo=github.com/OWNER/REPO`",
             "`repo` `issue` `pr` `run`",
             "`status` is `completed`",
             "gh run by Branespace",
@@ -516,7 +582,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(requests[7][-1], "--search=QUERY")
         self.assertEqual(requests[9][-1], "--json=" + PR_VIEW_FIELDS + WITH_COMMENTS)
         self.assertEqual(requests[13][-1], "--commit=SHA")
-        self.assertEqual(requests[16][2], "repos/OWNER/REPO/contents?ref=SHA")
+        self.assertEqual(requests[16][2:4], [HOSTNAME, "repos/OWNER/REPO/contents?ref=SHA"])
         self.assertTrue(requests[22][-1].endswith(_MARKER))
 
     def test_no_request_uses_a_shell(self) -> None:
@@ -534,20 +600,22 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(classify(("GH", *arguments)), "list issues")
 
     def test_concrete_requests_are_accepted(self) -> None:
-        repo = "--repo=octo-org/octo-repo"
+        repo = "--repo=github.com/octo-org/octo-repo"
         good = {
-            ("repo", "view", "octo-org/octo-repo", "--json=" + REPO_VIEW_FIELDS): "view repository",
+            ("repo", "view", "github.com/octo-org/octo-repo", "--json=" + REPO_VIEW_FIELDS):
+                "view repository",
             ("repo", "list", "octo-org", "--limit=5", "--json=" + REPO_LIST_FIELDS):
                 "list repositories",
-            ("issue", "list", "--repo=Octo-Org/octo.repo_2", "--state=all", "--limit=30",
-             "--json=" + ISSUE_LIST_FIELDS, "--search=crash in:title"): "list issues",
+            ("issue", "list", "--repo=github.com/Octo-Org/octo.repo_2", "--state=all",
+             "--limit=30", "--json=" + ISSUE_LIST_FIELDS, "--search=crash in:title"):
+                "list issues",
             ("pr", "list", repo, "--state=merged", "--limit=1", "--json=" + PR_LIST_FIELDS):
                 "list pull requests",
             ("pr", "list", repo, "--state=open", "--limit=20", "--json=" + PR_LIST_FIELDS,
              '--search="login page" in:title'): "list pull requests",
             ("pr", "view", "9999999999", repo, "--json=" + PR_VIEW_FIELDS): "read pull request",
             ("run", "view", "17834527183", repo, "--json=" + RUN_VIEW_FIELDS): "read run",
-            ("repo", "view", "0rg/x", "--json=" + REPO_VIEW_FIELDS): "view repository",
+            ("repo", "view", "github.com/0rg/x", "--json=" + REPO_VIEW_FIELDS): "view repository",
             ("issue", "view", "17", repo, "--json=" + ISSUE_VIEW_FIELDS + WITH_COMMENTS):
                 "read issue",
             ("pr", "view", "5", repo, "--json=" + PR_VIEW_FIELDS): "read pull request",
@@ -555,18 +623,18 @@ class RequestTests(unittest.TestCase):
             ("run", "list", repo, "--limit=20", "--json=" + RUN_LIST_FIELDS, "--commit=" + _SHA):
                 "list runs",
             ("run", "view", "123456789", repo, "--json=" + RUN_VIEW_FIELDS): "read run",
-            ("api", "repos/octo-org/octo-repo/commits/heads/feature/login%20fix", METHOD_GET,
+            ("api", HOSTNAME, "repos/octo-org/octo-repo/commits/heads/feature/login%20fix",
+             METHOD_GET, SHA_HEADER): "resolve ref",
+            ("api", HOSTNAME, "repos/octo-org/graphql-tools/commits/v1.2.0", METHOD_GET,
              SHA_HEADER): "resolve ref",
-            ("api", "repos/octo-org/graphql-tools/commits/v1.2.0", METHOD_GET, SHA_HEADER):
-                "resolve ref",
-            ("api", f"repos/octo-org/octo-repo/contents?ref={_SHA}", METHOD_GET, FOLDER_JQ):
-                "list folder",
-            ("api", f"repos/octo-org/octo-repo/contents/docs?ref={_SHA}", METHOD_GET, FOLDER_JQ):
-                "list folder",
-            ("api", f"repos/octo-org/octo-repo/contents/docs/My%20Notes.md?ref={_SHA}",
+            ("api", HOSTNAME, f"repos/octo-org/octo-repo/contents?ref={_SHA}", METHOD_GET,
+             FOLDER_JQ): "list folder",
+            ("api", HOSTNAME, f"repos/octo-org/octo-repo/contents/docs?ref={_SHA}", METHOD_GET,
+             FOLDER_JQ): "list folder",
+            ("api", HOSTNAME, f"repos/octo-org/octo-repo/contents/docs/My%20Notes.md?ref={_SHA}",
              METHOD_GET, RAW_HEADER): "read file",
-            ("api", f"repos/octo-org/octo-repo/contents/a..b.txt?ref={_SHA}", METHOD_GET,
-             RAW_HEADER): "read file",
+            ("api", HOSTNAME, f"repos/octo-org/octo-repo/contents/a..b.txt?ref={_SHA}",
+             METHOD_GET, RAW_HEADER): "read file",
             ("issue", "create", repo, "--title=Docs link is broken",
              "--body=The install page link returns 404.\nSteps are below." + _MARKER):
                 "create issue",
@@ -579,7 +647,7 @@ class RequestTests(unittest.TestCase):
     def test_rejected_shapes_stay_rejected(self) -> None:
         issue_list = ("issue", "list", _REPO, "--state=open", "--limit=20")
         issue_fields = "--json=" + ISSUE_LIST_FIELDS
-        resolve = ("api", "repos/OWNER/REPO/commits/REF", METHOD_GET, SHA_HEADER)
+        resolve = ("api", HOSTNAME, "repos/OWNER/REPO/commits/REF", METHOD_GET, SHA_HEADER)
         bad = (
             ("/bin/sh", "-c", "command -v gh"),
             ("GH_TOKEN=x", "GH", *issue_list, issue_fields),
@@ -597,33 +665,33 @@ class RequestTests(unittest.TestCase):
             ("GH", "alias", "set", "mine", "issue list"),
             ("GH", "mine"),
             ("GH", "copilot", "explain", "x"),
-            ("GH", "api", "graphql", METHOD_GET, SHA_HEADER),
-            ("GH", "api", "graphql", "-f", "query=mutation { x }"),
-            ("GH", "api", "repos/OWNER/REPO/commits/REF", "--method=POST", SHA_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/issues", "-f", "title=x"),
-            ("GH", "api", "repos/OWNER/REPO/issues", METHOD_GET, "--input=body.json"),
-            ("GH", "api", "repos/{owner}/{repo}/commits/REF", METHOD_GET, SHA_HEADER),
-            ("GH", "api", "repos/:owner/:repo/commits/REF", METHOD_GET, SHA_HEADER),
-            ("GH", "api", "https://example.com/repos/o/r/commits/main", METHOD_GET, SHA_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/contents/../../user?ref=SHA", METHOD_GET, RAW_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/contents/docs/./a.md?ref=SHA", METHOD_GET, RAW_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/commits/a%2F..%2Fb", METHOD_GET, SHA_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/contents//a.md?ref=SHA", METHOD_GET, RAW_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/contents/a b.md?ref=SHA", METHOD_GET, RAW_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/contents/a.md?ref=main", METHOD_GET, RAW_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/contents/a.md?ref=SHA#x", METHOD_GET, RAW_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/contents?ref=SHA", METHOD_GET, RAW_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/contents/PATH?ref=SHA", METHOD_GET,
+            ("GH", "api", HOSTNAME, "graphql", METHOD_GET, SHA_HEADER),
+            ("GH", "api", HOSTNAME, "graphql", "-f", "query=mutation { x }"),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/commits/REF", "--method=POST", SHA_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/issues", "-f", "title=x"),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/issues", METHOD_GET, "--input=body.json"),
+            ("GH", "api", HOSTNAME, "repos/{owner}/{repo}/commits/REF", METHOD_GET, SHA_HEADER),
+            ("GH", "api", HOSTNAME, "repos/:owner/:repo/commits/REF", METHOD_GET, SHA_HEADER),
+            ("GH", "api", HOSTNAME, "https://example.com/repos/o/r/commits/main", METHOD_GET, SHA_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/contents/../../user?ref=SHA", METHOD_GET, RAW_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/contents/docs/./a.md?ref=SHA", METHOD_GET, RAW_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/commits/a%2F..%2Fb", METHOD_GET, SHA_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/contents//a.md?ref=SHA", METHOD_GET, RAW_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/contents/a b.md?ref=SHA", METHOD_GET, RAW_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/contents/a.md?ref=main", METHOD_GET, RAW_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/contents/a.md?ref=SHA#x", METHOD_GET, RAW_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/contents?ref=SHA", METHOD_GET, RAW_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/contents/PATH?ref=SHA", METHOD_GET,
              "--jq=.[] | .download_url"),
-            ("GH", "api", "repos/OWNER/REPO/contents/PATH?ref=SHA", METHOD_GET, SHA_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/actions/runs/1/logs", METHOD_GET, RAW_HEADER),
-            ("GH", "api", "repos/OWNER/REPO/commits/REF", METHOD_GET,
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/contents/PATH?ref=SHA", METHOD_GET, SHA_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/actions/runs/1/logs", METHOD_GET, RAW_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/commits/REF", METHOD_GET,
              "--header=Authorization: token x"),
-            ("GH", "api", "repos/OWNER/REPO/commits/REF", "-X", "GET", SHA_HEADER),
+            ("GH", "api", HOSTNAME, "repos/OWNER/REPO/commits/REF", "-X", "GET", SHA_HEADER),
             ("GH", *resolve, "--paginate"),
             ("GH", *resolve, "--hostname=github.example.com"),
             ("GH", *resolve, "--cache=1h"),
-            ("GH", "repo", "view", "OWNER/REPO", "--json=" + REPO_VIEW_FIELDS, "--web"),
+            ("GH", "repo", "view", PINNED_REPO, "--json=" + REPO_VIEW_FIELDS, "--web"),
             ("GH", "repo", "view", "--json=" + REPO_VIEW_FIELDS),
             ("GH", "repo", "view", "github.example.com/o/r", "--json=" + REPO_VIEW_FIELDS),
             ("GH", "repo", "view", "https://github.com/o/r", "--json=" + REPO_VIEW_FIELDS),
@@ -642,8 +710,13 @@ class RequestTests(unittest.TestCase):
             ("GH", "issue", "list", "--state=open", "--limit=20", issue_fields),
             ("GH", "issue", "list", "-R", "OWNER/REPO", "--state=open", "--limit=20",
              issue_fields),
-            ("GH", "issue", "list", "--repo=github.com/o/r", "--state=open", "--limit=20",
-             issue_fields),
+            ("GH", "issue", "list", "--repo=o/r", "--state=open", "--limit=20", issue_fields),
+            ("GH", "issue", "list", "--repo=github.example.com/o/r", "--state=open",
+             "--limit=20", issue_fields),
+            ("GH", "repo", "view", "octo-org/octo-repo", "--json=" + REPO_VIEW_FIELDS),
+            ("GH", "api", "repos/OWNER/REPO/commits/REF", METHOD_GET, SHA_HEADER),
+            ("GH", "api", "--hostname=github.example.com", "repos/OWNER/REPO/commits/REF",
+             METHOD_GET, SHA_HEADER),
             ("GH", "issue", "ls", _REPO, "--state=open", "--limit=20", issue_fields),
             ("GH", *issue_list, issue_fields, "-q", ".[].title"),
             ("GH", "issue", "list", _REPO, "--state=merged", "--limit=20", issue_fields),
@@ -679,7 +752,8 @@ class RequestTests(unittest.TestCase):
             ("GH", "repo", "view", "-b/main", "--json=" + REPO_VIEW_FIELDS),
             ("GH", "repo", "list", "-L30", "--limit=30", "--json=" + REPO_LIST_FIELDS),
             ("GH", "repo", "list", "-w", "--limit=30", "--json=" + REPO_LIST_FIELDS),
-            ("GH", "issue", "list", "--repo=-x/b", "--state=open", "--limit=20", issue_fields),
+            ("GH", "issue", "list", "--repo=github.com/-x/b", "--state=open", "--limit=20",
+             issue_fields),
             # Search words that could reach past the repository qualifier.
             ("GH", *issue_list, issue_fields, "--search=crash) OR (is:issue"),
             ("GH", *issue_list, issue_fields, '--search=crash " OR is:open'),

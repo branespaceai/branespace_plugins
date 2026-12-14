@@ -22,7 +22,7 @@ project or by FFmpeg. It is instructions only (Accepted ADR-165): a
 `SKILL.md` and three reference pages. It has no code, entrypoint, settings
 or capability, and installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against whisper.cpp v1.9.6 and
+Status: R&D candidate 0.2.0, written against whisper.cpp v1.9.6 and
 FFmpeg's documentation for release 9.1. It has not yet been run on real
 recordings; see [Limitations](#limitations-and-unverified-items).
 
@@ -64,9 +64,11 @@ form; the exact forms are in
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill is
-  written for both (see [Platforms](#platforms)).
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`),
+  Linux (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`, Windows PowerShell
+  commands only); this skill is written for macOS and Linux (see
+  [Platforms](#platforms)).
 - whisper-cli and a whisper.cpp model file on the same computer, and ffmpeg
   for the formats whisper-cli cannot read.
 
@@ -101,7 +103,10 @@ cmake --build build -j --config Release
 
 whisper-cli is then `build/bin/whisper-cli` in the `whisper.cpp` folder.
 
-Windows has no Branespace computer resource, so the skill cannot run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+run there.
 
 ### 2. Install ffmpeg, only for other formats
 
@@ -221,10 +226,10 @@ shows whether the model still loads.
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, from which
-Core installs signed packages (Accepted ADR-176). This plugin has not been
-published to a Registry yet, so for now install it from a local copy of
-this repository, in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/whisper` folder. Core
@@ -271,9 +276,13 @@ the folder. Before approving, check that:
   recording or the converted WAV, in this order, each value as a separate
   argument;
 - for ffmpeg, the arguments are exactly `-nostdin -hide_banner -loglevel
-  error -n -protocol_whitelist file -t 600 -i`, the recording,
+  error -n -protocol_whitelist file -format_whitelist
+  mov,matroska,ogg,wav,w64,mp3,flac,aac,loas,ac3,eac3,dts,dtshd,truehd,mlp,aiff,caf,au,voc,sox,amr,amrnb,amrwb,qcp,dss,gsm,g722,avi,asf,xwma,flv,mpeg,mpegts,mxf,dv,nut,wtv,nuv,wv,ape,tta,tak,mpc,mpc8,shn,dsf,iff,oma,vqf,qoa,lc3,iamf,ircam,nistsphere
+  -t 600 -i`, the recording,
   `-vn -ac 1 -ar 16000 -c:a pcm_s16le` and the new WAV, whose name ends in
-  `.16k.wav`;
+  `.16k.wav`; the list after `-format_whitelist` names none of `concat`,
+  `hls`, `dash`, `image2` or `imf`, formats that make ffmpeg open other
+  files;
 - every path is absolute and is the recording, the folder or a new file
   beside the recording or in the folder that was named, and none is under
   `/tmp`, `/Volumes` or another folder that other accounts or removable
@@ -312,8 +321,11 @@ file.
 ## Platforms
 
 - whisper.cpp and ffmpeg run on macOS, Linux and Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill is written for both and has not yet been run on either.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there. This skill is written for macOS and Linux and has not
+  yet been run on either.
 - On Apple Silicon, whisper.cpp's README says that inference runs on the
   GPU through Metal, and whisper-cli uses the GPU unless told not to.
   Whether that works the same for a command started by Branespace is not
@@ -330,7 +342,11 @@ file.
   locally, and the skill sends no file anywhere. ffmpeg's
   `-protocol_whitelist file` allows only local files for the input, so that
   a crafted media file that names a network address is refused, as FFmpeg
-  documents it (not tested here).
+  documents it (not tested here). `-format_whitelist` lets ffmpeg open the
+  input only as one of 54 audio and video formats, which leave out the
+  formats that make ffmpeg open other files, so a file named like a
+  recording but written as FFmpeg's concat script or as a playlist cannot
+  make it convert another recording instead (tested with ffmpeg 9.1).
 - **The transcript goes to the model provider.** whisper-cli prints every
   segment while it works, even when you only want the file, and everything
   an approved command prints is sent to the Agent's selected model
@@ -410,8 +426,7 @@ file.
 - Each command's output is cut off at 768 KiB and 120 seconds, a Run
   allows a limited number of commands, and a reply shows at most about
   3,000 characters of transcript.
-- Channel routes are not supported, and this plugin has not been
-  published to a Registry yet, so it is installed from a local folder.
+- Channel routes are not supported.
 
 ## Sources
 

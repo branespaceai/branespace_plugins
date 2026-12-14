@@ -49,7 +49,7 @@ REVIEW_KEYS += ["key_fp", "body_sha", "placeholder", "priced_sha", "estimate_usd
 REVIEW_KEYS += ["estimate_credits", "max_usd", "expect", "confirm_sha256", "repeat_of"]
 HEADERS = {"Accept": "application/json", "Accept-Encoding": "identity"}
 HEADERS.update(
-    {"Content-Type": "application/json", "User-Agent": "branespace-skill-higgsfield/0.1.0"}
+    {"Content-Type": "application/json", "User-Agent": "branespace-skill-higgsfield/0.2.0"}
 )
 HEADERS["Authorization"] = "Key " + S.FAKE_KEY_ID + ":" + S.FAKE_SECRET
 # Design 7.1, with the owner's change of 2026-10-16: "If you reply with the code" (was "say yes").

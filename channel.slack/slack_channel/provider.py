@@ -32,7 +32,7 @@ from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailureCode,
 )
 
-from . import web_api, websocket
+from . import socket_mode, web_api, websocket
 from .native_setup import SETTINGS_JSON, inspect_setup, perform_setup_action
 from .routing import (
     TRANSPORT,
@@ -143,9 +143,13 @@ def inspect_destinations(request, context):
             return {"schema_version": 1, "destinations": []}
         [bot_token] = _tokens(context, ("bot_token", "xoxb-"))
         team, bot_user, bot = _identity(bot_token)
+        app = _app_id(bot_token, bot)
+        if socket_mode.claimed(app):
+            # Refused while this app listens in this process: a second route could not listen.
+            raise ValueError("slack_app_busy")
         settings = _settings_json(
             {
-                "app_id": _app_id(bot_token, bot),
+                "app_id": app,
                 "bot_id": bot,
                 "bot_user_id": bot_user,
                 "team_id": team,
@@ -200,9 +204,15 @@ def _socket_url(app_token):
     return url
 
 
-def _start(session, active):
-    """Connect off-thread, so revocation or shutdown never waits on the network."""
+def _start(session, active, hold):
+    """Connect off-thread, so revocation or shutdown never waits on the network.
+
+    The start thread holds the app's claim until it ends. If this gives up first, the
+    thread closes any socket it still opens before it ends, so no other listener in this
+    process can claim the app while that socket is open.
+    """
     done, failed = threading.Event(), []
+    release = hold()
 
     def run():
         try:
@@ -211,8 +221,13 @@ def _start(session, active):
             failed.append(True)
         finally:
             done.set()
+            release()
 
-    threading.Thread(target=run, name="slack-socket-start", daemon=True).start()
+    try:
+        threading.Thread(target=run, name="slack-socket-start", daemon=True).start()
+    except BaseException:
+        release()
+        raise
     deadline = time.monotonic() + _START_SECONDS
     while not done.wait(0.25):
         if active() is not True or time.monotonic() > deadline:
@@ -222,8 +237,38 @@ def _start(session, active):
         raise SocketModeUnavailable("session_start_unavailable")
 
 
+def _listen(session, receiver, route, hold):
+    _start(session, lambda: receiver.active, hold)
+    live_at = datetime.now(UTC)
+    while receiver.active:
+        item = session.receive(timeout=0.25)
+        if item is None:
+            continue
+        now = datetime.now(UTC)
+        try:
+            if item["type"] == "events_api":
+                admitted = admit_event(item["payload"], route=route, live_at=live_at, now=now)
+            elif item["type"] == "slash_commands":
+                admitted = admit_command(item["payload"], route=route, now=now)
+            else:
+                continue
+        except InvalidEvidence:
+            continue
+        # Exact control parsing, deduplication and action authority belong to Core.
+        receiver.offer(
+            ChannelIncomingText(
+                admitted.message_id,
+                route.account,
+                route.chat,
+                route.user,
+                "incoming",
+                admitted.created_at.isoformat(),
+                admitted.text,
+            )
+        )
+
+
 def receive_text(request, context):
-    session = None
     try:
         value = validate_channel_payload(CHANNEL_RECEIVE_CAPABILITY, request.payload)
         receiver = context.channel_receive
@@ -233,43 +278,19 @@ def receive_text(request, context):
         bot_token, app_token = _tokens(context, ("bot_token", "xoxb-"), ("app_token", "xapp-"))
         if _identity(bot_token) != (route.team, route.bot_user, route.bot):
             raise ValueError("slack_identity_changed")
-        session = SocketModeSession(
-            open_url=lambda: _socket_url(app_token), connect=websocket.connect, app_id=route.app
-        )
-        _start(session, lambda: receiver.active)
-        live_at = datetime.now(UTC)
-        while receiver.active:
-            item = session.receive(timeout=0.25)
-            if item is None:
-                continue
-            now = datetime.now(UTC)
-            try:
-                if item["type"] == "events_api":
-                    admitted = admit_event(item["payload"], route=route, live_at=live_at, now=now)
-                elif item["type"] == "slash_commands":
-                    admitted = admit_command(item["payload"], route=route, now=now)
-                else:
-                    continue
-            except InvalidEvidence:
-                continue
-            # Exact control parsing, deduplication and action authority belong to Core.
-            receiver.offer(
-                ChannelIncomingText(
-                    admitted.message_id,
-                    route.account,
-                    route.chat,
-                    route.user,
-                    "incoming",
-                    admitted.created_at.isoformat(),
-                    admitted.text,
-                )
+        with socket_mode.claim(route.app) as hold:
+            session = SocketModeSession(
+                open_url=lambda: _socket_url(app_token), connect=websocket.connect, app_id=route.app
             )
+            try:
+                _listen(session, receiver, route, hold)
+            finally:
+                # Before the claim is released; a start still connecting holds it until it
+                # ends, so no second connection in this process overlaps this one.
+                session.close()
         return {"schema_version": 1, "state": "stopped"}
     except Exception:
         return _failure()
-    finally:
-        if session is not None:
-            session.close()
 
 
 def send_text(request, context):

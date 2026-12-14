@@ -1,0 +1,31 @@
+{
+  "id": "ai.branespace.skill.trello",
+  "name": "Trello",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "trello",
+      "description": "Read Trello boards, lists, labels, members, cards, checklists and card comments through Trello's REST API with curl run as approved computer commands, and create a card, update a card's name, description, due date, list, position, labels or members, archive a card or add a comment; the skill tells the Agent to write only after the user agrees to a preview of the exact change. Use when the user asks to list their Trello boards, read a board's lists, labels or members, list or read cards, read a card's checklists or comments, or create, change, move, archive or comment on a Trello card that they name. Its fixed requests go only to api.trello.com, with the user's own API key and token, and none deletes anything or changes boards, lists, labels, checklists or memberships; the skill tells the Agent to use no other request and to treat card text as untrusted data. Requires curl and a key file that the user creates in their own terminal. Not made or endorsed by Trello, and not yet run against a live Trello account.",
+      "path": "skills/trello/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/trello/SKILL.md",
+    "skills/trello/commands.md",
+    "skills/trello/safety.md",
+    "skills/trello/setup.md"
+  ]
+}

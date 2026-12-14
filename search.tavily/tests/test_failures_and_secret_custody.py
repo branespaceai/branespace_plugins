@@ -17,6 +17,7 @@ from tests.support import (
     ProviderOperationContext,
     search_result,
     tavily_response,
+    transport_answer,
     web_search_request,
 )
 
@@ -59,7 +60,7 @@ class TavilyFailuresAndSecretCustodyTests(unittest.TestCase):
         with patch.object(
             tavily_search_provider,
             "_run_tavily_http_transport_process",
-            return_value=body,
+            return_value=transport_answer(body),
         ) as transport:
             result = tavily_search_provider.handle_web_search(
                 SimpleNamespace(payload=web_search_request(query="x" * 1499)),
@@ -170,7 +171,7 @@ class TavilyFailuresAndSecretCustodyTests(unittest.TestCase):
                 patch.object(
                     tavily_search_provider,
                     "_run_tavily_http_transport_process",
-                    return_value=body,
+                    return_value=transport_answer(body),
                 ),
             ):
                 result = tavily_search_provider.handle_web_search(
@@ -178,6 +179,53 @@ class TavilyFailuresAndSecretCustodyTests(unittest.TestCase):
                 )
             self.assertIs(type(result), CapabilityProviderFailure)
             self.assertIs(result.code, expected_code)
+
+    def test_an_undecodable_body_is_uncertain_only_when_the_close_ended_it(self) -> None:
+        # Without length or chunked framing only the connection's close ended the
+        # body, and a cut body looks whole, so one that does not decode is an
+        # unknown outcome. A decoded document of the wrong shape is no cut.
+        uncertain = CapabilityProviderFailureCode.TRANSPORT_FAILED
+        definite = CapabilityProviderFailureCode.PROVIDER_FAILED
+        cases = (
+            (b'{"results":', False, uncertain),
+            (b"\xff\xfe", False, uncertain),
+            (b"", False, uncertain),
+            (b"[" * 100_000, False, uncertain),
+            (b"1" * 5_000, False, uncertain),
+            (b'{"results":', True, definite),
+            (b"\xff\xfe", True, definite),
+            (b"[" * 100_000, True, definite),
+            (b"[]", False, definite),
+            (b'"results"', False, definite),
+        )
+        for body, end_proven, expected in cases:
+            with (
+                self.subTest(body=body[:20], end_proven=end_proven),
+                patch.object(
+                    tavily_search_provider,
+                    "_run_tavily_http_transport_process",
+                    return_value=transport_answer(body, end_proven=end_proven),
+                ),
+            ):
+                result = tavily_search_provider.handle_web_search(
+                    SimpleNamespace(payload=web_search_request()), ProviderOperationContext()
+                )
+            self.assertIs(type(result), CapabilityProviderFailure)
+            self.assertIs(result.code, expected)
+
+        whole = encoded(tavily_response(search_result("https://example.test/a", "A", "Passage")))
+        with patch.object(
+            tavily_search_provider,
+            "_run_tavily_http_transport_process",
+            return_value=transport_answer(whole, end_proven=False),
+        ):
+            result = tavily_search_provider.handle_web_search(
+                SimpleNamespace(payload=web_search_request()), ProviderOperationContext()
+            )
+        # A whole document that only the close ended is still used.
+        self.assertEqual(
+            [source["url"] for source in result["sources"]], ["https://example.test/a"]
+        )
 
     def test_secret_never_crosses_failure_or_exception_boundary(self) -> None:
         secret = NON_SECRET_TEST_KEY + "-unique-marker"

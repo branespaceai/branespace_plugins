@@ -287,7 +287,7 @@ stdout holds two lines: the script's own line, then the result. A refusal
 by the prefix checks prints only the result line.
 
 ```text
-{"event": "script", "version": "0.1.0", "sha256", "model_sha256", "fetch_sha256", "signin_sha256"}
+{"event": "script", "version": "0.2.0", "sha256", "model_sha256", "fetch_sha256", "signin_sha256"}
 {"schema": "branespace.skill.asana.result.v1", "command", "status": "ok", "exit": 0,
  "calls": [{"endpoint", "status"}], "untrusted", "data", "coverage", "next", "next_status",
  "truncated"}

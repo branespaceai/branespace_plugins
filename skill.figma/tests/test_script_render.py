@@ -102,7 +102,7 @@ class RenderTests(ScriptTestCase):
         self.assertEqual(cdn["url"], RENDER_URL)
         self.assertEqual(
             cdn["headers"],
-            {"Accept": "application/octet-stream", "User-agent": "BranespaceFigmaSkill/0.1.0"},
+            {"Accept": "application/octet-stream", "User-agent": "BranespaceFigmaSkill/0.2.0"},
         )
         self.assertNotIn(FAKE_TOKEN, str(cdn))
 

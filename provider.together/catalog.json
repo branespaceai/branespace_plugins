@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.together",
+  "summary": "Open-model inference on Together AI with your own API key.",
+  "description": "Text, image and schema-validated inference through Together AI's OpenAI-compatible chat API, plus local function tools for compatible models. Prompts, attached images, tool definitions and tool results are sent to api.together.ai with your Together API key. Together's own data settings apply; passthrough models forward requests to third-party providers. Lists the chat models your account can use; you can also enter a model ID. This plugin works with Together AI. It is not made or endorsed by Together AI. Not yet run against a live Together AI account."
+}

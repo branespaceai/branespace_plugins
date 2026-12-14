@@ -24,7 +24,7 @@ installing it grants the Agent nothing. It is an independent plugin, not
 made or endorsed by Microsoft; the names Outlook and Microsoft are used only
 to say what it works with.
 
-Status: R&D candidate 0.1.0, written against curl 8.7.1, Ortie v3.0.0 and
+Status: R&D candidate 0.2.0, written against curl 8.7.1, Ortie v3.0.0 and
 Microsoft's documentation of Microsoft Graph v1.0 as read on 2026-11-27 and
 2026-11-28. It has not been run against a live Microsoft account or a real
 Ortie binary; see [Limitations](#limitations-and-unverified-items).
@@ -66,9 +66,10 @@ The exact forms are in
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`), and this skill works
-  on both (see [Platforms](#platforms)).
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`), Linux
+  (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`), and this skill works on
+  macOS and Linux (see [Platforms](#platforms)).
 - curl 7.87.0 or newer and Ortie on the same computer, and a Microsoft 365
   work or school account or a personal Outlook.com account.
 - Your own Microsoft Entra app registrations, which need a Microsoft Entra
@@ -93,7 +94,10 @@ file cannot be opened, so a missing file never sends a request without the
 token. The skill was written against curl 8.7.1, which macOS includes at
 `/usr/bin/curl`. Linux distributions ship different versions: Ubuntu 22.04
 ships curl 7.81.0, which is too old, and the skill has no other form for it.
-Windows has no Branespace computer resource, so the skill cannot run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+there.
 
 ### 2. Install Ortie
 
@@ -399,11 +403,10 @@ Ortie's or Microsoft's error messages.
 
 ## Enable it in Branespace
 
-The package is meant to be published to the Branespace Registry, so that any
-user can install it from there. Core installs signed Registry packages
-(ADR-176), but this plugin has not been published to a Registry yet, so for
-now it is installed from a local copy of this repository, in either of two
-ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/outlook-calendar` folder.
@@ -491,10 +494,12 @@ range at a time.
 
 - The skill text is platform-neutral. curl and Ortie run on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill works on both, because the Agent's commands read only your curl
-  configuration files: Ortie runs only in your own terminal, where your
-  keyring is reachable. It has not been tried on either.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. This skill works on macOS and Linux, because the Agent's commands
+  read only your curl configuration files: Ortie runs only in your own
+  terminal, where your keyring is reachable. It has not been tried on either.
 - Keyrings: on macOS, Ortie reads and saves the token with
   `/usr/bin/security`. On Linux, `secret-tool` reaches the Secret Service
   keyring of your desktop session over D-Bus. Commands run by Branespace get
@@ -630,8 +635,7 @@ consent at Microsoft.
   commands.
 - You write a fresh token before each working session: the skill cannot
   renew it for the Agent.
-- Channel routes are not supported, and this plugin has not been published
-  to a Registry yet.
+- Channel routes are not supported.
 
 ## Sources
 

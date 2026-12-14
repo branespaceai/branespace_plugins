@@ -1,5 +1,5 @@
 """The six fixed profiles, the placeholder prompt and the body builder of the Branespace
-higgsfield skill, 0.1.0.
+higgsfield skill.
 
 hf_rest.py loads this module by its explicit path after its self-check; the other entry scripts
 reach it through hf_rest.py. It is pure data and one builder: it opens no file or socket, reads
@@ -10,7 +10,7 @@ placeholder is a new plugin version. Standard library only, Python 3.9 or later.
 
 import json
 
-VERSION, MAX_BODY, PRICE_DATE = "0.1.0", 32768, "2026-10-15"
+VERSION, MAX_BODY, PRICE_DATE = "0.2.0", 32768, "2026-10-15"
 IMAGE_ASPECTS = ("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3")
 VIDEO_ASPECTS = ("16:9", "9:16", "1:1")
 SWITCH = {"off": False, "on": True}

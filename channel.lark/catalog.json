@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.channel.lark",
+  "summary": "Talk with your Branespace Agent in one-to-one chats with your own custom app's bot in Lark or Feishu.",
+  "description": "Pairs your one-to-one chat with the bot of a custom app you created in your Lark or Feishu tenant to a saved Agent Profile. Branespace connects outbound to Lark's or Feishu's Open Platform over HTTPS and holds one long connection (a WebSocket) for events, with no public listener or webhook; the App ID and App Secret go only to that platform. Your requests, the Agent's replies, status and one-use approvals pass through and are stored by Lark or Feishu. Replies are shown as plain-text code blocks; other people, group chats, replies and threads, mentions, rich text, files and images are ignored. Written for macOS, Linux and Windows; its tests use synthetic responses and hand-built frames and pass on macOS, and it has not run on Linux or Windows. Branespace connections hold the secret. This plugin works with Lark and Feishu. It is not made or endorsed by Lark, Feishu or ByteDance. Not yet run against a live Lark or Feishu account."
+}

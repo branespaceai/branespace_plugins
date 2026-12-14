@@ -33,6 +33,10 @@
 - Core's computer resource runs on macOS and Linux (Windows has none). The
   skill is supported only on macOS today, because mcporter has a standalone
   build only for macOS and its Node.js form has not been verified.
+  (Corrected 2026-12-05: Core has had a Windows computer resource since
+  2026-10-13; since 2026-12-02 a conversation there may run Windows
+  PowerShell commands, each approved on its own, but not the `/usr/bin/env`
+  commands this skill uses, so the skill cannot run there.)
 - Plugins never change Core.
 - 2026-10-16: the owner had the hardening of the Superhuman Mail, Runway and
   Hostinger Email reviews ported here, in R&D, keeping the version at 0.1.0:
@@ -48,6 +52,11 @@
   runs commands, because Branespace passes on at most 10 earlier turns within
   12,000 characters; and INTENT holds no ASCII double quote, which could make
   its text look like the export's own keys in the approval dialog.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept.
 - 2026-10-16: the owner had the curl skills' refusal of folders that other
   accounts or removable disks can fill ported to MCPORTER, node's path and the
   `dist/cli.js` path, in R&D, keeping the version at 0.1.0: none of them is
@@ -133,12 +142,24 @@
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
   Name an operating system only for something specific to it, and state
-  plainly that Core's computer resource runs on macOS and Linux and that the
-  skill is supported only on macOS today.
+  plainly that Core's computer resource runs on macOS, Linux and Windows, that
+  the skill is supported only on macOS today, and that it cannot run on
+  Windows, where a conversation may run only Windows PowerShell commands, each
+  approved on its own.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; no directory below the plugin root mixes files and
   folders, so the reference pages sit beside `SKILL.md` rather than in a
   `references/` folder.
+- **Approval choice.** Since Core commit `73677b440` (2026-11-25) the approval
+  dialog offers "Approve once", "Allow for this request" and "Deny"; "Allow
+  for this request" lets the identical command, with the same arguments and
+  folder, run again without asking until the prompt finishes (Core
+  `.github/SECURITY.md:244-245` and
+  `shell/web/src/modules/agentic/workspace/view.ts:215-225`, read at
+  `278569a48`). Added on 2026-12-04: the README names the three choices, and
+  `SKILL.md` (Before the first command, item 6) asks the user to choose
+  "Approve once" for every export, never "Allow for this request", so that no
+  export runs twice on one approval.
 - **Versioning.** Any changed manifest or runtime-artifact byte requires a new
   plugin version.
 - **Boundaries.** Work only in this repository. Never change Core, its ADRs,

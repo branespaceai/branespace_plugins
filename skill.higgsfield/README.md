@@ -25,7 +25,7 @@ logo or brand asset is included.
 
 Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins), or use a local source folder for development.
 
-Status: 0.1.0, written against Higgsfield's public developer documentation
+Status: 0.2.0, written against Higgsfield's public developer documentation
 as of October 2026. R&D candidate: not yet run against a live Higgsfield
 account. See [Limitations](#limitations-and-unverified-items).
 
@@ -124,6 +124,15 @@ its description. To stop using it, disable the plugin in the Plugins
 inventory.
 
 ## Approving each command
+
+Every command is a separate computer operation. The Web Shell asks "Allow this
+computer operation?", shows the exact executable, every argument and the
+folder, and offers "Approve once", "Allow for this request" and "Deny".
+"Approve once" applies to that one command only. "Allow for this request" lets
+the identical command, with the same arguments in the same folder, run again
+without asking until the current prompt finishes; a new prompt asks again.
+Choose "Approve once" for every `hf_write.py` command, so that no generation
+or cancellation can run a second time without your approval.
 
 Check every command before you approve it:
 
@@ -233,11 +242,13 @@ and Memory mode disabled ([setup.md](skills/higgsfield/setup.md), step 8).
 ## Platforms
 
 Core's local computer resource runs on macOS. Its Linux and Windows computer
-resources are R&D candidates that start only on the exact environments they
-were tested on: the Linux one on two container runtimes, neither known to
-provide the /usr/bin/python3 that this skill's Agent commands need, and the
-Windows one on Windows Server 2025; Agent turns admit only the executable
-/usr/bin/env, which Windows does not have. So this skill's Agent commands are
+resources start only on their supported environments: the Linux one,
+which has not yet run this skill's Agent commands, where Branespace
+runs on a Python build it has verified, and the Windows one on Windows 10 or
+later or Windows Server 2016 or later, on x86-64 or ARM64 and not on a domain
+controller, tested only on Windows Server 2025. There a conversation may run
+only Windows PowerShell commands, each approved on its own, not the
+/usr/bin/env commands this skill uses. So this skill's Agent commands are
 supported only on macOS today; on Linux and Windows only its terminal steps
 are. Its tests pass on macOS and Linux, and it has not yet run on a real
 Windows computer.
@@ -332,23 +343,23 @@ line, which the Agent sees and you do not. To check your copy before you
 install or import it, compare these with the output of `shasum -a 256` on
 macOS, or `sha256sum` on Linux, for the files in `skills/higgsfield/`:
 
-Rest SHA-256: 7b95d593bd2caf37be22c158f3e2c13ab99e1925b95faf2cb972dd43da78602a
+Rest SHA-256: c4564b60f058685ac3cd928d973e707efd2054d86246416604fbee76716d963a
 
-Review SHA-256: 21bc1f2c8a4aaf445d1360df871c0914c1a6627a8f63a455666f15731530d68c
+Review SHA-256: a42c0e2f3c3891e9a4af1a0d1810e6f5f90aa9d711741a6b67c0dba069f36abd
 
-Write SHA-256: 4e6aa94fde13f5e8deb3b934976f5b4a2c74038eb16ce40b3735e5751540d126
+Write SHA-256: 554e70acfbae00a541fc0a2ab009285e95e7929b2ff789dd13b0936e41e219b0
 
-Terminal SHA-256: 5700af70f3b27572223479001c18961c1f564d33a15340b149b982fdd89316a3
+Terminal SHA-256: 1b8db8efd4cc5a77c58bc141fa94fe95deefedd8e230602d66c65814dde7667e
 
-Model SHA-256: 50c32d0099327c488304ac80abe8ecd4648bd9cd42e4358380adea963755f21f
+Model SHA-256: b24029b217293e65bd092fad6ed354efa959ea069724cf4e96e0def0656701e8
 
-Profiles SHA-256: 3669ee6a94cbd9094b63b1e3aab85a85392e5d014d6d410eb8dcab0dae2fa7ed
+Profiles SHA-256: 3be3ca456d4b2660d829ae77757e98ba1da69c8385d3c2b26083bf5453c03c76
 
-Store SHA-256: cda2898a068e72501257de07c6e617e8c05696bb0eb0ab084fa210f82563c199
+Store SHA-256: c0a9143f8bda57f72d46c37c902267692dafcb0e93b719006a1ae3c79c832591
 
-Results SHA-256: 9b479e0dc74135b996e77a2308d44524de6dbd9382f7647147d27d439df8bdb9
+Results SHA-256: 80dfe7783cb10063fb1bf3a15b551887afd72454f32d50ba9e53e4669d37a1e2
 
-Wire SHA-256: ae5ea31444f5d0df3627a353a24a1d2f2982f23d1616e5da7603cacffcee348f
+Wire SHA-256: 1177300fbeed639d41f7f042f6de3266ceacb9bcee62f8fb619f649f88a05c46
 
 Vault SHA-256: 345a925e8a1395fc7acb9968eaf541c2079e0c43cc98896e588efa9ea4e27d4a
 

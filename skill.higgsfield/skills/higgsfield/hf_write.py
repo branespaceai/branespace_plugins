@@ -1,4 +1,4 @@
-"""The generation and the cancel of the Branespace higgsfield skill, 0.1.0. Stdlib only.
+"""The generation and the cancel of the Branespace higgsfield skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B hf_write.py generate|cancel ... (commands.md), from a turn's
 work folder with that turn's own script copy. generate runs in a turn later than its estimate,
@@ -17,7 +17,7 @@ import os
 import signal
 import sys
 
-NAME, VERSION = "hf_write.py", "0.1.0"
+NAME, VERSION = "hf_write.py", "0.2.0"
 WORDS = TURN_WORDS = ("generate", "cancel")
 GENERATE_FLOOR, MIN_DISPATCH, DUPLICATE_WINDOW, FLAGS = 30, 20, 3600, {"stop": False}
 TERMS = ("max-usd", "spend", "send-prompt-to", "expect", "confirm")

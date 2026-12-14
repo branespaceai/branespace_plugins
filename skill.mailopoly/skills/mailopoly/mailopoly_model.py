@@ -18,7 +18,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-VERSION, EPOCH = "0.1.0", datetime(1970, 1, 1)
+VERSION, EPOCH = "0.2.0", datetime(1970, 1, 1)
 # Command-line values (commands.md, Values): the shapes, and per command the bytes, depth and
 # array items of --args.
 SHAPES = {"tool": "[A-Za-z0-9_.-]{1,128}", "category": "read|draft", "receipt": "[0-9a-f]{16}"}

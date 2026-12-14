@@ -8,7 +8,7 @@ runs as ordinary computer commands, which you approve one at a time. Powered
 by Adobe Document Cloud (<http://acrobat.adobe.com>). This plugin is not made
 or endorsed by Adobe.
 
-Release status: R&D candidate 0.1.0, a local-folder plugin that is not listed
+Release status: R&D candidate 0.2.0, a local-folder plugin that is not listed
 in the Branespace Registry until Adobe's terms are cleared. Adobe's Developer
 Terms of Use allow an API key to be used only for development and testing
 until Adobe approves the software for distribution (section 3.2), and allow
@@ -219,12 +219,17 @@ the Plugins inventory.
 ## Approving each command
 
 Every command is a separate computer operation. The Web Shell asks "Allow
-this computer operation?" and shows the exact command, every argument and
-the Working directory; each approval applies to that one command only.
-Approve these commands only in a turn where you asked for an Adobe PDF task,
-and only after installing the reviewed package. The dialog cannot show which
-skill supplied the script, so if you have other skills that bundle scripts,
-select `$adobe-pdf` yourself. Then check that:
+this computer operation?", shows the exact command, every argument and the
+Working directory, and offers "Approve once", "Allow for this request" and
+"Deny". "Approve once" applies to that one command only. "Allow for this
+request" lets the identical command, with the same arguments in the same
+folder, run again without asking until the current prompt finishes; a new
+prompt asks again. Choose "Approve once" for every submit, so that no PDF
+can be sent to Adobe a second time without your approval. Approve these
+commands only in a turn where you asked for an Adobe PDF task, and only
+after installing the reviewed package. The dialog cannot show which skill
+supplied the script, so if you have other skills that bundle scripts, select
+`$adobe-pdf` yourself. Then check that:
 
 - first: after `/usr/bin/env` come exactly `/usr/bin/python3`, `-I`, `-B`
   and then, as the fifth item, the script path. The fifth item is a path
@@ -269,24 +274,26 @@ four to six.
 The script prints its own SHA-256 digest as the first line of every command.
 The released file's digest is:
 
-Script SHA-256: 4f636b155f1cf6c0443b9147f5eb197f98d5a16c98b8fca2a9993fb9d84dab4d
+Script SHA-256: 622965a44f85f35e2c5deb92a04d26a056664b4f78541e17becf9fc615a3d36e
 
 ## Platforms
 
 - The script is POSIX Python for macOS and Linux, and the skill text is
   platform-neutral.
-- Core's computer resource runs on macOS and Linux; Windows has none. On
-  macOS the skill uses Apple's `/usr/bin/python3`.
-- On Linux the skill is plausible but untested. Core's Linux computer
-  resource is an R&D candidate that starts only on the exact Linux runtime it
-  was tested on, and that runtime has no `/usr/bin/python3` until the
-  distribution's python3 package is installed. Its sealed environment
-  matches what the script checks: `HOME` is the account home and `PATH` is
-  `/usr/bin:/bin:/usr/sbin:/sbin`. The script has run there only offline,
-  through that computer resource with a stand-in `/usr/bin/python3`; no
-  command has reached Adobe from Linux.
-- There is no Windows support: Core has no computer resource there, there is
-  no `/usr/bin/env`, and the script refuses to run.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. On macOS the skill uses Apple's `/usr/bin/python3`.
+- On Linux the skill is plausible but untested. Core's Linux computer resource
+  starts only where Branespace runs on a Python build
+  it has verified, such as the one delivered with Branespace, and the script
+  needs `/usr/bin/python3`, the distribution's python3 package. Its sealed
+  environment matches what the script checks: `HOME` is the account home and
+  `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin`. The script has run there only
+  offline, through that computer resource with a stand-in `/usr/bin/python3`;
+  no command has reached Adobe from Linux.
+- There is no Windows support: there is no `/usr/bin/env`, and the script
+  refuses to run.
 - The skill runs the script only through the exact `/usr/bin/env` executable
   that Web Shell conversations admit. Channel routes set up in the Web Shell,
   such as a phone channel, admit the computer resource's shell instead, so
@@ -386,8 +393,9 @@ checked.
   stopped mid-way; the receipt then shows an unknown outcome.
 - Results and receipts stay on disk until you delete them, unencrypted by the
   script. Adobe keeps temporary copies for up to 24 hours unless cleaned up.
-- If your message plus the answer exceed 12,000 characters, the next turn in
-  this conversation fails; the skill keeps answers short.
+- In a long conversation Branespace replaces earlier turns with a summary,
+  which may not keep exact values, so the skill keeps answers short and
+  restates the credential path and the region in its replies.
 - A message with `$` followed by a word, such as `$report-2026`, is read by
   Branespace as a skill name and refused unless such a skill exists, so write
   file names without `$` or in backticks.

@@ -270,12 +270,14 @@ class LoopbackTransportTests(unittest.TestCase):
             (401, "authentication_failed"),
             (403, "access_denied"),
             (404, "resource_unavailable"),
+            (408, "timeout"),
             (413, "request_rejected"),
             (415, "provider_failed"),
             (422, "request_rejected"),
             (429, "rate_or_quota_limited"),
             (500, "provider_unavailable"),
             (503, "provider_unavailable"),
+            (504, "timeout"),
         ):
             with (
                 self.subTest(status=status),

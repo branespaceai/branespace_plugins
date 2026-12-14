@@ -75,14 +75,14 @@ _APPROVAL_CHECKS = (
 # The history-window rule the sibling reviews found, ported on 2026-10-16: PYTHON is restated so
 # that later turns still have it, and SCRIPT still comes only from this Run's skill read.
 HISTORY = (
-    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and"
-    " the next turn fails when the newest turn alone is longer: keep each reply under about 3,000"
+    "When a conversation outgrows the model's context budget, Branespace replaces earlier turns"
+    " with a summary, which may not keep exact values: keep each reply under about 3,000"
     " characters (Answers), and restate in each reply the facts that a later turn will need."
 )
 RESTATE = (
     "These include PYTHON: restate it verbatim, in one short line, in every reply that reports a"
-    " command's result, so that later turns still have it when the message that gave it is no"
-    " longer passed on."
+    " command's result, so that later turns still have it when the message that gave it survives"
+    " only in a summary."
 )
 # The curl skills' refusal of folders that other accounts or removable disks can fill, ported to
 # PYTHON on 2026-10-16.
@@ -102,14 +102,18 @@ SENTINELS = {
         RESTATE,
         f"PYTHON is never under {FOLDERS}{SHARED_REASON}: if the user gives such a path, tell them"
         " that this skill cannot use it and stop.",
-        "If neither that message nor such a line of yours is visible, ask the user for PYTHON"
-        " again and run nothing until they do.",
+        "A summary is not such a message or line: if neither that message nor such a line of"
+        " yours is visible, ask the user for PYTHON again and run nothing until they do.",
         "SCRIPT is never restated for reuse: take it only from this Run's skill read result"
         " (item 4).",
         "as the user gave it in this conversation or as an earlier message of yours restated it"
         " (item 6). If neither is visible, ask.",
         "This version only reads: you can never change anything in Figma, and you must never try.",
-        "Core's computer resource runs on macOS and Linux, and Windows has none; on Linux this"
+        "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no computer,"
+        " tell the user this skill cannot run here and stop.",
+        "Core's computer resource runs on macOS, Linux and Windows, but on Windows a conversation"
+        " may run only Windows PowerShell commands, each approved on its own, not the"
+        " `/usr/bin/env` commands this skill uses, so the skill cannot run there. On Linux this"
         " skill has so far run only its `check` command, in a test container.",
         "the PNG appears as an attachment after this turn, only if the turn completes successfully",
         "Never say the PNG is already attached",
@@ -195,7 +199,9 @@ SENTINELS = {
         "comments with their authors' handles and Figma account ids",
         "No command takes a token or a path. The only URL is the Figma link that `meta` parses"
         " and never fetches",
-        "Core's computer resource runs on macOS and Linux, and Windows has none; on Linux this"
+        "Core's computer resource runs on macOS, Linux and Windows, but on Windows a conversation"
+        " may run only Windows PowerShell commands, each approved on its own, not the"
+        " `/usr/bin/env` commands this skill uses, so the skill cannot run there. On Linux this"
         " skill has so far run only its `check` command, in a test container",
         "attaches it to the conversation after the turn, only if the turn completes successfully",
     ),
@@ -272,7 +278,7 @@ SENTINELS = {
         "SCRIPT still comes only from this Run's skill read, never from an earlier message.",
         "Never widen without an owner decision.",
         "Comment or reply publishing",
-        "Core's computer resource runs on macOS and Linux",
+        "Core's computer resource runs on macOS, Linux and Windows",
         "Only `GET` requests to `https://api.figma.com`, on fixed paths with fixed query keys",
         "No proxy, no redirect, no retry, and no other method or endpoint.",
         "Its value never appears in arguments, the environment, stdout, stderr, errors or files",
@@ -281,8 +287,10 @@ SENTINELS = {
         "Only `render` writes",
         "One JSON object per command, ASCII-escaped, under 65,536 bytes",
         "before it loads OpenSSL or touches a file or the network",
-        "Owner decision of 2026-10-01: the skill is an R&D candidate intended for the Branespace"
-        " Registry.",
+        # The owner's decision, and the release that followed it (Core's 0.1.0 Registry lock).
+        "Owner decision of 2026-10-01 made the skill an R&D candidate intended for the Branespace"
+        " Registry",
+        "it is now in Core's 0.1.0 Registry lock",
     ),
 }
 # Lines the user runs in their own terminal; nothing else may appear in a sh block.
@@ -457,10 +465,11 @@ class DocumentTests(unittest.TestCase):
             self.assertEqual(count, 1 if path == README_MD else 0, path.name)
 
     def test_release_status_is_one_sentence_in_the_readme(self):
+        # Since the owner's catalog rewrite of 2026-11-30 the README's install sentence is the
+        # one place that names the Registry, and no "Release status" remains.
         text = normalized(read_text(README_MD))
         self.assertEqual(text.count(RELEASE_STATUS), 1)
-        self.assertEqual(text.count("Release status"), 1)
-        # The Registry is named only inside that sentence, so it changes in one place.
+        self.assertNotIn("Release status", text)
         self.assertEqual(text.count("Registry"), RELEASE_STATUS.count("Registry"))
 
     def test_unverified_claims_stay_marked(self):

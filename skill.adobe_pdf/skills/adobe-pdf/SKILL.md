@@ -29,11 +29,13 @@ compliant). For those, tell the user that this skill cannot do it.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux; on Linux the
-   script also needs the distribution's `/usr/bin/python3`, and the skill is
-   untested there.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, but on Windows a conversation may run only Windows PowerShell
+   commands, each approved on its own, not the `/usr/bin/env` commands this
+   skill uses, so the skill cannot run there; on Linux the script also needs
+   the distribution's `/usr/bin/python3`, and the skill is untested there.
 2. **Setup is the user's.** The user creates the Adobe credential file and
    checks Python in their own terminal ([setup.md](setup.md)). Never read,
    print, copy or attach the credential file, and never run anything but the
@@ -69,17 +71,22 @@ compliant). For those, tell the user that this skill cannot do it.
 7. **Earlier turns.** Each turn sees only the earlier user and assistant
    text, not earlier script output. Reuse a JOB_ID only if it appears
    verbatim in an earlier message; otherwise run `jobs`, or `inspect` for the
-   same file. Branespace passes on at most 10 earlier turns within 12,000
-   characters, newest first, and the next turn fails when the newest turn
-   alone is longer: keep each reply under about 6,000 characters (Workflow,
-   step 11), and restate in each reply the facts that a later turn will
-   need. These include CREDENTIALS and REGION: restate both verbatim, in one
-   short line, in every reply that reports a command's result or asks before
-   a submit, CREDENTIALS as its path only and never the file's contents, so
-   that later turns still have them when the message that gave them is no
-   longer passed on. If neither that message nor such a line of yours is
-   visible, ask the user for them again and run no command that takes them
-   until they do.
+   same file. When a conversation outgrows the model's context budget,
+   Branespace replaces earlier turns with a summary, which may not keep exact
+   values: keep each reply under about 6,000 characters (Workflow, step 11),
+   and restate in each reply the facts that a later turn will need. These
+   include CREDENTIALS and REGION: restate both verbatim, in one short line,
+   in every reply that reports a command's result or asks before a submit,
+   CREDENTIALS as its path only and never the file's contents, so that later
+   turns still have them when the message that gave them survives only in a
+   summary. A summary is not such a message or line: if neither that message
+   nor such a line of yours is visible, ask the user for them again and run
+   no command that takes them until they do.
+8. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every submit, never "Allow for this request", which would let
+   the identical command, with the same arguments in the same folder, run
+   again without asking until the current prompt finishes. Say so in what you
+   say before each submit (Workflow, step 4).
 
 ## Command shape
 
@@ -168,10 +175,10 @@ Exact output shapes and exit codes are in [commands.md](commands.md).
    and that the local result files remain.
 10. Handle one PDF per request and at most two per Run, and never loop over
     files or folders: a Run allows only a few computer commands (often 16).
-11. Keep the user's message plus your answer under 12,000 characters, and
-    the answer under about 6,000: if one turn is longer than that, the next
-    turn in the conversation fails. End with the file name, job ID, state,
-    results path and cleanup state, so later turns can reuse the job ID.
+11. Keep the answer under about 6,000 characters: long answers fill the
+    model's context budget sooner, and Branespace then replaces earlier
+    turns with a summary. End with the file name, job ID, state, results
+    path and cleanup state, so later turns can reuse the job ID.
 12. Never request acquisition of the credential file, a receipt or anything
     in the AdobePDF state folder. Acquire a result file only if the user asks
     for that file by name, after saying that it then goes to the model

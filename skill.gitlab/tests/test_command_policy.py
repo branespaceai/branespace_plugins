@@ -122,6 +122,8 @@ PERMITTED_MENTIONS = {
             "auth login": 1,
             "config set": 1,
             "--recover": 1,
+            # Writes step 2: the issue type `incident` takes notes (owner, 2026-12-05).
+            "incident": 1,
         }
     ),
     COMMANDS_MD: _SHORT_OPTION_EXAMPLE
@@ -130,8 +132,9 @@ PERMITTED_MENTIONS = {
             # Section 2: why the skill never uses `glab repo list`.
             "repo list": 1,
             # Sections 4, 8 and 10: output values, not commands: the issue type `incident`, the
-            # pipeline source `schedule`, and the Git LFS pointer that starts with `version`.
-            "incident": 1,
+            # pipeline source `schedule`, and the Git LFS pointer that starts with `version`;
+            # sections 4 and 12 name `incident` again as a type that takes notes.
+            "incident": 4,
             "schedule": 1,
             "version": 1,
             # Section 9: the CI/CD variables that `--with-variables` would print.
@@ -185,6 +188,8 @@ PERMITTED_MENTIONS = {
             "token": 1,
             "auth login": 1,
             "config set": 1,
+            # The right target: the issue type `incident` takes notes.
+            "incident": 1,
         }
     ),
     SETUP_MD: Counter(
@@ -211,10 +216,13 @@ PERMITTED_MENTIONS = {
             # The Sources section cites the documentation of these commands.
             "auth status": 1,
             "config set": 1,
+            # Limitations: notes go on issues of the type `issue` or `incident`.
+            "incident": 1,
         }
     ),
-    # The setup the skill never runs, and the commands that need an owner decision.
-    AGENTS_MD: _DONT_RUN_SETUP + Counter({"repo list": 2, "search": 1}),
+    # The setup the skill never runs, the commands that need an owner decision, and the issue
+    # type `incident` that takes notes (owner, 2026-12-05).
+    AGENTS_MD: _DONT_RUN_SETUP + Counter({"repo list": 2, "search": 1, "incident": 2}),
     CATALOG_JSON: Counter(),
 }
 # Exact glab commands and options SKILL.md's Forbidden section must name.

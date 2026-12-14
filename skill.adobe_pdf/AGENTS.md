@@ -28,6 +28,11 @@
   which lists the file's earlier jobs, before every submit, and the script
   refuses a job that may already exist, so a turn whose reply was lost
   cannot hide a job from that check.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept.
 
 ## Repository invariants
 
@@ -97,18 +102,30 @@
   that the release status stays in one marked place.
 - **Release status in one place.** Whether the plugin is listed in the
   Branespace Registry, and why, is stated only in the README's
-  `Release status:` paragraph and the catalog's `Release status:` sentence,
-  so it changes in one place. The Adobe attribution and the
-  not-made-or-endorsed notice stay beside it.
+  `Release status:` paragraph and in the catalog description's closing
+  sentences after the Adobe attribution, so it changes in one place. The
+  Adobe attribution and the not-made-or-endorsed notice stay beside it.
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
   Name an operating system only for something specific to it, and state
-  plainly that Core's computer resource runs on macOS and Linux, that on
-  Linux the script also needs the distribution's `/usr/bin/python3` and the
-  skill is untested there, and that Windows has none.
+  plainly that Core's computer resource runs on macOS, Linux and Windows, that
+  on Linux the script also needs the distribution's `/usr/bin/python3` and the
+  skill is untested there, and that on Windows a conversation may run only
+  Windows PowerShell commands, each approved on its own, so the skill cannot
+  run there.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; no directory below the plugin root mixes files and
   folders, so the script and the reference pages sit beside `SKILL.md`.
+- **Approval choice.** Since Core commit `73677b440` (2026-11-25) the approval
+  dialog offers "Approve once", "Allow for this request" and "Deny"; "Allow
+  for this request" lets the identical command, with the same arguments and
+  folder, run again without asking until the prompt finishes (Core
+  `.github/SECURITY.md:244-245` and
+  `shell/web/src/modules/agentic/workspace/view.ts:215-225`, read at
+  `278569a48`). Added on 2026-12-04: the README names the three choices, and
+  `SKILL.md` (Before the first command, item 8) asks the user to choose
+  "Approve once" for every submit, never "Allow for this request", so that no
+  PDF goes to Adobe twice on one approval.
 - **Versioning.** Any changed manifest or runtime-artifact byte requires a new
   plugin version.
 - **Boundaries.** Work only in this repository. Never change Core, its ADRs,

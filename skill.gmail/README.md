@@ -17,7 +17,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.2, written against gog v0.42.0. It has not been run
+Status: R&D candidate 0.2.0, written against gog v0.42.0. It has not been run
 against a live Gmail account or a real gog binary; see
 [Limitations](#limitations-and-unverified-items).
 
@@ -51,8 +51,9 @@ The exact forms are in [skills/gmail/commands.md](skills/gmail/commands.md).
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`), but this skill works
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`), Linux
+  (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`), but this skill works
   only on macOS today (see [Platforms](#platforms)).
 - gog installed on the same computer, and a Google account (personal Gmail or
   Google Workspace).
@@ -327,11 +328,10 @@ broader Gmail access.
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, so that any
-user can install it from there. Core does not yet install packages from the
-Registry (remote package acquisition is not admitted in the current
-milestone). Until it does, install it from a local copy of this repository,
-in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/gmail` folder. Core wraps
@@ -362,8 +362,13 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every gog command is a separate computer operation. The Web Shell asks "Allow
-this computer operation?" and shows the exact executable, every argument and
-the folder; each approval applies to that one command only. Before approving,
+this computer operation?", shows the exact executable, every argument and the
+folder, and offers "Approve once", "Allow for this request" and "Deny".
+"Approve once" applies to that one command only. "Allow for this request"
+lets the identical command, with the same arguments in the same folder, run
+again without asking until the current prompt finishes; a new prompt asks
+again. Choose "Approve once" for every command that saves a draft, so that no
+draft can be saved a second time without your approval. Before approving,
 check that:
 
 - the executable is `/usr/bin/env` and the first argument is your gog path;
@@ -406,8 +411,10 @@ first and reads only what you need.
 
 - The skill text is platform-neutral, and gog runs on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill works only on macOS today, because on Linux gog run by
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. This skill works only on macOS today, because on Linux gog run by
   Branespace cannot read its saved sign-in; the skill loads there, but its
   commands fail.
 - Keyrings: macOS uses the Keychain. On Linux, commands run by Branespace get
@@ -463,7 +470,11 @@ first and reads only what you need.
   again by itself: it searches your drafts with read-only commands and tells
   you what it found. Until that check is complete, each reply restates the
   draft's recipients, its subject and the opening of its body, and when you
-  ask for the draft again, the Agent runs the check first.
+  ask for the draft again, the Agent runs the check first. gog itself
+  repeats a request once after a Google server error (HTTP 5xx), with no
+  option to turn that off, so even a draft reported as saved can exist
+  twice; after each draft the Agent reminds you to delete a second copy if
+  Drafts shows one.
 - **Revoking access.** In your Google Account, open Security, then Your
   connections to third-party apps and services (sometimes shown as
   Third-party access, <https://myaccount.google.com/connections>), and remove

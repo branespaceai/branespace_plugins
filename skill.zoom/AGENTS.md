@@ -96,12 +96,16 @@
   under 65,536 bytes, one fixed message per error code, nothing on stderr.
   The README's seven `SHA-256` lines match the shipped files (tested), so
   any script change also changes the README and the version.
-- **Release status.** Owner decision D4 of 2026-10-02: the skill is an R&D
-  candidate intended for the Branespace Registry. `README.md` and
-  `catalog.json` each carry the one release-status sentence that
-  `tests/support.py` pins, and name the Registry nowhere else; both also
-  carry the D4 statements on each user's own app, AI training, copies,
-  consent and no affiliation. Change all of them together.
+- **Release status.** Owner decision D4 of 2026-10-02 made the skill an R&D
+  candidate intended for the Branespace Registry, and it is now in Core's
+  0.1.0 Registry lock
+  (`docs/release/locks/0.1.0/official-plugin-archives.json`, line 1:
+  `ai.branespace.skill.zoom` 0.1.0). Since the owner's catalog rewrite of
+  2026-11-30, `catalog.json` carries no release status and names no
+  Registry, and `README.md`'s one install sentence, which `tests/support.py`
+  pins, is the only place that names it. Both files also carry the D4
+  statements on each user's own app, AI training, copies, consent and no
+  affiliation. Change all of them together.
 - **Owner decisions.** D1: a skill with bundled standard-library scripts.
   D2: both credential kinds, the user's own sign-in preferred. D3: reviewed
   `create` and `update` of one meeting's topic, agenda, start and duration.
@@ -126,10 +130,12 @@
   item for item, the host list, the digests and the frontmatter.
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
-  Core's computer resource runs on macOS and Linux, and Windows has none. On
-  Linux the skill is untested: Core's Linux computer resource starts only on
-  the one container runtime it was tested on, and that image has no
-  `/usr/bin/python3`.
+  Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. On Linux the skill is untested: Core's Linux computer resource
+  starts only where Branespace runs on a Python build it
+  has verified.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory
   and 1,000 lines per file; every script under 64 KiB within its line budget
   (`zoom_rest.py` 900, `zoom_model.py` 950, `zoom_store.py` and
@@ -166,6 +172,10 @@ Checked read-only against Core commit `cd9cfe78`. Paths are under
   characters, or the next turn does not start
   (`kernel/domain/agents/sessions/history_contracts.py:16`;
   `app/services/agents/sessions/context/history.py:145-153`).
+- 2026-12-05 correction to the record above: since Core commit 305c0dd10
+  (2026-10-25) earlier turns have no fixed size limit; Core replaces them
+  with a summary when a conversation outgrows the model's context budget
+  (`kernel/domain/agents/sessions/history_contracts.py:1-5`, `:19-27`).
 - Command records keep no command content
   (`kernel/domain/agents/sequential/computer/sequential_computer_execution_attempts.py:275-276`),
   and a turn's outputs folder holds at most 4 files

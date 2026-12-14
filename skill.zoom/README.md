@@ -25,7 +25,7 @@ is used only to say what it works with.
 
 Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins), or use a local source folder for development.
 
-Status: R&D candidate 0.1.0, written against Zoom's public developer
+Status: R&D candidate 0.2.0, written against Zoom's public developer
 documentation as of October 2026. R&D candidate: not yet run against a live
 Zoom account. See [Limitations](#limitations-and-unverified-items).
 
@@ -185,9 +185,13 @@ using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every command is a separate computer operation. The Web Shell asks "Allow
-this computer operation?" and shows the exact executable, every argument and
-the folder; each approval applies to that one command only. Before approving,
-check that:
+this computer operation?", shows the exact executable, every argument and the
+folder, and offers "Approve once", "Allow for this request" and "Deny".
+"Approve once" applies to that one command only. "Allow for this request"
+lets the identical command, with the same arguments in the same folder, run
+again without asking until the current prompt finishes; a new prompt asks
+again. Choose "Approve once" for every write, so that no write can run a
+second time without your approval. Before approving, check that:
 
 - the executable is `/usr/bin/env`, and the next arguments are exactly
   `/usr/bin/python3`, `-I`, `-S` and `-B`, then the script path; no `env`
@@ -290,14 +294,16 @@ one approved read. Nothing enforces this Profile; it is your choice.
 
 - The scripts are portable Python 3.9 or later for POSIX systems, such as
   macOS and Linux, and refuse to run on any other system.
-- Core's computer resource runs on macOS and Linux, and Windows has none.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses.
   Windows is not supported: Core prepares a skill's copy for a turn only on
   POSIX systems, and Windows has no `/usr/bin/env`.
-- On Linux the skill is untested: Core's Linux computer resource starts only
-  on the one container runtime it was tested on, and that image has no
-  `/usr/bin/python3`. No other Linux system has Core's computer resource
-  today, so the skill's commands cannot run there at all; only your own
-  terminal steps can, and whether the distribution's OpenSSL behaves as the
+- On Linux the skill is untested: Core's Linux computer resource
+  starts only where Branespace runs on a Python build it has
+  verified, such as the one delivered with Branespace, and the skill's
+  commands also need `/usr/bin/python3` 3.9 or later. No command has been run
+  through it yet, and whether the distribution's OpenSSL behaves as the
   scripts expect is unverified.
 - On macOS, `/usr/bin/python3` 3.9 uses LibreSSL with TLS 1.2 and the
   system's certificate file; whether it completes TLS to Zoom has not been
@@ -413,19 +419,19 @@ line, which the Agent sees and you do not. To check your copy before you
 install or import it, compare these with the output of `shasum -a 256` on
 macOS, or `sha256sum` on Linux, for the files in `skills/zoom/`:
 
-Rest SHA-256: f8ae51cea2090ae79c6c0669ad7f540bc1cca277e235436c6e3647a192aae1d2
+Rest SHA-256: 8c268535c6a4209fb78a3e8e65c48190115d0f184058652640bde00bddc7d810
 
-Review SHA-256: 0183e6137c06ce787c3a66571af6bb783adaf4eef38a25cffad323b19d5faf9c
+Review SHA-256: 1392d5afe31a37be3985b1aa7d28a8a358869b8b1ec5acd4b4d9deaab854609a
 
-Write SHA-256: 31323a23f015289a1097ac2e6938eab275e7afc2987d4236b3fcdfb7d42eb2fe
+Write SHA-256: d96f395ad769681d952870b0e9a68e75f078b87a6edd022f2c4603eb64df6b1a
 
-Model SHA-256: 57b6a1d02ae65e199b064b10aff14363298a9767afcf3afebb7e3b480fbbcdff
+Model SHA-256: c7ad51ba391578c5a7eea813ed17da1040734329b461fc8a33c650cb95dfeda1
 
-Store SHA-256: 7b3fe50b20d4552b019c5e6b2f4e937445f34e923aa5cb2ba54e39dbb2a39202
+Store SHA-256: afd47d6047c1c7c31f26d15a3a2a6a4148209479f0d626d1fb4c135cd4b1e4b4
 
-Fetch SHA-256: 51b8c2a523bd7157dc754680cc9b33b6fafe3a8babca0567d4d341647b31eb73
+Fetch SHA-256: 6d355fa381eb17aa0fcdc483dbff428ad6290507b82886ee3e62fea64e18d44d
 
-Sign-in SHA-256: 1760db62292106f359792f39e96c645fc574d1ca63b9944d416a452dd4ef4819
+Sign-in SHA-256: 126344063b9af651bcfccdee332b00d9d99f1b7906cc093044d3222d072f4f3a
 
 ## Limitations and unverified items
 

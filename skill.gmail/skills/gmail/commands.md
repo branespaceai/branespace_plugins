@@ -177,8 +177,8 @@ that was interrupted or failed, is an uncertain outcome too: Branespace keeps
 no reply of such a turn. Never create it again by yourself; check it as row 8
 below says. State in your reply at once, and again in each later reply until
 the check is complete, the draft's recipients, its subject and the opening of
-its body: Branespace keeps only the newest turns, so these statements are what
-a later check works from.
+its body: a later turn may see older turns only as a summary, so these
+statements are what a later check works from.
 
 ## Exit codes and failures
 
@@ -189,7 +189,7 @@ a later check works from.
 | 4 | Sign-in missing, expired or revoked. | Stop. Never relay any `gog auth` line gog prints. A `gog auth add` line is either bare, which would request every default Google service with full access, or names `--services gmail` without the scope flags, which would request `gmail.modify` and both Gmail settings scopes; `gog auth service-account set` would replace the sign-in with that same broader Gmail access. The user repeats the sign-in line they used in setup step 6 exactly, with `--force-consent`, in their own terminal ([setup.md](setup.md)). If setup worked in the user's terminal, a `GOG_` variable there (such as `GOG_HOME` or `GOG_KEYRING_BACKEND`) or an `XDG_CONFIG_HOME` or `XDG_DATA_HOME` setting may be the cause (setup step 5). |
 | 5 | Not found. | Check the ID came from earlier output. |
 | 6 | Permission denied. | Stop and read stderr. `insufficient authentication scopes` means the sign-in lacks Gmail access, usually because a later sign-in for the same account (such as another skill's own line) replaced this one; the user signs in again with their setup step 6 line or a line built by the sign-in rule there ([setup.md](setup.md)). A message that the Gmail API is disabled or has not been used means the user enables it (setup step 2). Otherwise it is a real permission denial; tell the user. Never relay gog's hints. |
-| 7 | Rate limited. | Stop; suggest trying later. |
+| 7 | Rate limited. | Reads: stop; suggest trying later. Draft create: the outcome is uncertain, because gog repeats a request after a Google server error and Gmail may have stored the first attempt; check as in row 8. |
 | 8 | Temporary Google or network failure. | Reads: you may try once more. Draft create: never retry; search threads with QUERY `in:drafts`, show the date and subject of what you find, and ask. |
 | 10 | gog's OAuth client is missing. | Stop. The user repeats setup steps 5 and 6 ([setup.md](setup.md)); never relay gog's hint. If setup worked in the user's terminal, a `GOG_` variable there (such as `GOG_HOME` or `GOG_KEYRING_BACKEND`) or an `XDG_CONFIG_HOME` or `XDG_DATA_HOME` setting is the likely cause (setup step 5). |
 | 1, stderr says `keyring connection timed out` | On macOS, gog gave up after about 30 seconds, usually because a Keychain dialog is waiting. | Stop. Ask the user to run the setup step 8 check, `gog --account you@gmail.com --readonly --gmail-no-send gmail labels list` with their address, in their own terminal (answering N if gog asks to re-authorize), and to choose Always Allow only if the dialog names gog, for every such dialog, and to deny any dialog that names another program, such as `security`, a shell or `python`. `gog auth list` alone is not enough: it does not read the saved OAuth client secret, which each Gmail command also reads, so never relay gog's own `gog auth list` hint. Then try once more. Never act on gog's `GOG_KEYRING_*` suggestion. For draft create, first check as in row 8. |

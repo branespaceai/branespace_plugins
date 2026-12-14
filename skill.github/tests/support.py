@@ -66,6 +66,14 @@ FIELD_LISTS = (
 )
 
 METHOD_GET = "--method=GET"
+# Every form except "list repositories" names the host, because gh sends a command that names
+# none to its default host, which is the only host it is signed in to when that is not
+# github.com (pinned 2026-12-05). gh reads "--repo=HOST/OWNER/REPO" and a "repo view
+# HOST/OWNER/REPO" argument as naming HOST, and `gh api --hostname=HOST` sends to HOST.
+HOST = "github.com"
+PINNED_REPO = HOST + "/OWNER/REPO"
+REPO_OPTION = "--repo=" + PINNED_REPO
+HOSTNAME = "--hostname=" + HOST
 SHA_HEADER = "--header=Accept: application/vnd.github.sha"
 RAW_HEADER = "--header=Accept: application/vnd.github.raw+json"
 FOLDER_JQ = (
@@ -74,32 +82,36 @@ FOLDER_JQ = (
 )
 
 TAILS = {
-    "view repository": ("repo", "view", "OWNER/REPO", "--json=" + REPO_VIEW_FIELDS),
+    "view repository": ("repo", "view", PINNED_REPO, "--json=" + REPO_VIEW_FIELDS),
     "list repositories": ("repo", "list", "OWNER", "--limit=30", "--json=" + REPO_LIST_FIELDS),
     "list issues": (
-        "issue", "list", "--repo=OWNER/REPO", "--state=open", "--limit=20",
-        "--json=" + ISSUE_LIST_FIELDS,
+        "issue", "list", REPO_OPTION, "--state=open", "--limit=20", "--json=" + ISSUE_LIST_FIELDS,
     ),
-    "read issue": ("issue", "view", "NUMBER", "--repo=OWNER/REPO", "--json=" + ISSUE_VIEW_FIELDS),
+    "read issue": ("issue", "view", "NUMBER", REPO_OPTION, "--json=" + ISSUE_VIEW_FIELDS),
     "list pull requests": (
-        "pr", "list", "--repo=OWNER/REPO", "--state=open", "--limit=20",
-        "--json=" + PR_LIST_FIELDS,
+        "pr", "list", REPO_OPTION, "--state=open", "--limit=20", "--json=" + PR_LIST_FIELDS,
     ),
-    "read pull request": ("pr", "view", "NUMBER", "--repo=OWNER/REPO", "--json=" + PR_VIEW_FIELDS),
-    "list changed files": ("pr", "diff", "NUMBER", "--repo=OWNER/REPO", "--name-only"),
-    "read diff": ("pr", "diff", "NUMBER", "--repo=OWNER/REPO"),
-    "list runs": ("run", "list", "--repo=OWNER/REPO", "--limit=20", "--json=" + RUN_LIST_FIELDS),
-    "read run": ("run", "view", "RUN_ID", "--repo=OWNER/REPO", "--json=" + RUN_VIEW_FIELDS),
-    "resolve ref": ("api", "repos/OWNER/REPO/commits/REF", METHOD_GET, SHA_HEADER),
-    "list folder": ("api", "repos/OWNER/REPO/contents/PATH?ref=SHA", METHOD_GET, FOLDER_JQ),
-    "read file": ("api", "repos/OWNER/REPO/contents/PATH?ref=SHA", METHOD_GET, RAW_HEADER),
-    "create issue": ("issue", "create", "--repo=OWNER/REPO", "--title=TITLE", "--body=BODY"),
-    "comment on issue": ("issue", "comment", "NUMBER", "--repo=OWNER/REPO", "--body=BODY"),
-    "comment on pull request": ("pr", "comment", "NUMBER", "--repo=OWNER/REPO", "--body=BODY"),
+    "read pull request": ("pr", "view", "NUMBER", REPO_OPTION, "--json=" + PR_VIEW_FIELDS),
+    "list changed files": ("pr", "diff", "NUMBER", REPO_OPTION, "--name-only"),
+    "read diff": ("pr", "diff", "NUMBER", REPO_OPTION),
+    "list runs": ("run", "list", REPO_OPTION, "--limit=20", "--json=" + RUN_LIST_FIELDS),
+    "read run": ("run", "view", "RUN_ID", REPO_OPTION, "--json=" + RUN_VIEW_FIELDS),
+    "resolve ref": ("api", HOSTNAME, "repos/OWNER/REPO/commits/REF", METHOD_GET, SHA_HEADER),
+    "list folder": (
+        "api", HOSTNAME, "repos/OWNER/REPO/contents/PATH?ref=SHA", METHOD_GET, FOLDER_JQ,
+    ),
+    "read file": (
+        "api", HOSTNAME, "repos/OWNER/REPO/contents/PATH?ref=SHA", METHOD_GET, RAW_HEADER,
+    ),
+    "create issue": ("issue", "create", REPO_OPTION, "--title=TITLE", "--body=BODY"),
+    "comment on issue": ("issue", "comment", "NUMBER", REPO_OPTION, "--body=BODY"),
+    "comment on pull request": ("pr", "comment", "NUMBER", REPO_OPTION, "--body=BODY"),
 }
 WRITES = ("create issue", "comment on issue", "comment on pull request")
+# The one form gh cannot pin: `repo list` always asks gh's default host.
+UNPINNED = ("list repositories",)
 CHECK_NEW_ISSUE = (
-    "issue", "list", "--repo=OWNER/REPO", "--author=@me", "--state=all", "--limit=10",
+    "issue", "list", REPO_OPTION, "--author=@me", "--state=all", "--limit=10",
     "--json=" + CHECK_FIELDS,
 )
 CHECK_LABEL = "check new issue"
@@ -142,8 +154,8 @@ EXCLUDED_FIELDS = frozenset(
 ISSUE_STATES = frozenset({"open", "closed", "all"})
 PR_STATES = frozenset({"open", "closed", "merged", "all"})
 MAX_LIMIT = 30
-# The review repeats the title and the body, and Branespace passes on at most 10 earlier turns
-# within 12,000 characters, so a body holds at most 4,000 bytes (8,000 before 2026-10-16).
+# The review repeats the title and the body, so a body holds at most 4,000 bytes (8,000 before
+# 2026-10-16) to keep the review short.
 MAX_BODY_BYTES = 4000
 MAX_TITLE = 200
 MAX_ARGUMENT_BYTES = 8192
@@ -347,6 +359,8 @@ def _forbidden_options(text: str) -> list[str]:
     for name, value in _OPTION_MENTION.findall(text):
         if name + value == "--name=value":
             continue  # how the documents describe the option form, not an option
+        if name + value == HOSTNAME:
+            continue  # the pinned host of the three `api` forms
         if name == "--method" and value not in ("", "=GET"):
             found.append(name + value)
         elif name not in _ALLOWED_OPTIONS:
@@ -422,7 +436,7 @@ def gh_placeholder(arguments: tuple[str, ...]) -> tuple[str, ...]:
 def _classify_tail(tail: tuple[str, ...]) -> str:
     match tail:
         case ("repo", "view", repository, fields):
-            _check_repository(repository)
+            _check_pinned_repository(repository)
             _check_fields(fields, REPO_VIEW_FIELDS)
             return "view repository"
         case ("repo", "list", owner, limit, fields):
@@ -469,7 +483,7 @@ def _classify_tail(tail: tuple[str, ...]) -> str:
             _check_repository_option(repository)
             _check_fields(fields, RUN_VIEW_FIELDS)
             return "read run"
-        case ("api", endpoint, "--method=GET", option):
+        case ("api", "--hostname=github.com", endpoint, "--method=GET", option):
             return _classify_api(endpoint, option)
         case ("issue", "create", repository, title, body):
             _check_repository_option(repository)
@@ -496,11 +510,19 @@ def _check_repository(value: str) -> None:
         raise AssertionError(f"repository must be OWNER/REPO with no host or URL: {value!r}")
 
 
+def _check_pinned_repository(value: str) -> None:
+    """github.com/OWNER/REPO: the host in front, in lower case, then OWNER/REPO."""
+    repository = value.removeprefix(HOST + "/")
+    if repository == value:
+        raise AssertionError(f"repository must start with {HOST}/: {value!r}")
+    _check_repository(repository)
+
+
 def _check_repository_option(argument: str) -> None:
     value = argument.removeprefix("--repo=")
     if value == argument:
-        raise AssertionError(f"expected --repo=OWNER/REPO: {argument!r}")
-    _check_repository(value)
+        raise AssertionError(f"expected {REPO_OPTION}: {argument!r}")
+    _check_pinned_repository(value)
 
 
 def _check_number(value: str, placeholder: str) -> None:

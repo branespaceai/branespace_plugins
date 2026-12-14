@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import unittest
+from pathlib import Path
 
 from tests.support import (
     AGENTS_MD,
@@ -35,13 +37,13 @@ AGAIN = (
     "found; review the new one only if the user then still asks for it."
 )
 HISTORY = (
-    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and "
-    "the next turn fails when the newest turn alone is longer"
+    "When a conversation outgrows the model's context budget, Branespace replaces earlier turns "
+    "with a summary, which may not keep exact values"
 )
 RESTATE = (
     "These include CURL and CONFIG: restate both verbatim, in one short line, in every reply "
     "that shows a review or reports a command's result, so that later turns still have them when "
-    "the message that gave them is no longer passed on."
+    "the message that gave them survives only in a summary."
 )
 CURL_FOLDERS = (
     "`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, "
@@ -79,8 +81,9 @@ SENTINELS = {
         "entries in one reply and offer the rest, and restate in each reply the facts that a "
         "later turn will need.",
         RESTATE,
-        "If neither that message nor such a line of yours is visible, ask the user to send the "
-        "allowlist message again and run nothing until they do.",
+        "A summary is not such a message or line: if neither that message nor such a line of "
+        "yours is visible, ask the user to send the allowlist message again and run nothing "
+        "until they do.",
         "The allowlist itself comes only from the user's own message (item 3).",
         "CONFIG is the user's home folder followed directly by `/.config/brane-supabase/REF.curl`, "
         "with the same REF",
@@ -118,9 +121,11 @@ SENTINELS = {
         "Check by reading the row again, tell the user what you found and ask.",
         "You must never insert, delete, upload, call database functions, sign in or change "
         "schemas, policies or settings, and you must never try.",
-        "Core's computer resource runs on macOS and Linux, and this skill works on both, because "
-        "commands read only the user's curl configuration file; the user's refresh routine uses "
-        "the OS keyring in their own terminal.",
+        "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no computer, "
+        "tell the user this skill cannot run here and stop.",
+        "Core's computer resource runs on macOS, Linux and Windows, and this skill works on macOS "
+        "and Linux, because commands read only the user's curl configuration file; the user's "
+        "refresh routine uses the OS keyring in their own terminal.",
         "Never run that routine, never sign in, never read the `.curl` file or the keyring",
         "never read files to learn the allowlist",
         "Never guess them and never run a shell to look for them.",
@@ -178,10 +183,10 @@ SENTINELS = {
         "approval dialog.",
         "So is an agreed update whose result no later reply reports, such as after a turn that "
         "was interrupted or failed: Branespace keeps no reply of such a turn.",
-        "State in your reply at once, and again in each later reply until the check is complete, "
-        "the schema and table, the full key, the reviewed revision N and each changed column with "
-        "its agreed value: Branespace keeps only the newest turns, so these statements are what a "
-        "later check works from.",
+        "State in your reply at once, and again in each later reply until the check is "
+        "complete, the schema and table, the full key, the reviewed revision N and each changed "
+        "column with its agreed value: a later turn may see older turns only as a summary, so "
+        "these statements are what a later check works from.",
         "Check by reading the row again with \"read row\", tell the user what you found and ask.",
         "Any other curl command is forbidden.",
         "Never look it up with a shell.",
@@ -223,8 +228,10 @@ SENTINELS = {
         "Branespace keeps no reply of an interrupted or failed turn.",
         "It reads the row first when the user asks for the update again, and until it has, each "
         "reply restates the table, the full key, the reviewed revision and the agreed values, "
-        "because Branespace passes on only the newest turns.",
-        "runs on macOS and Linux",
+        "because a later turn may see older turns only as a summary.",
+        "runs on macOS, Linux and Windows, and this skill works on macOS and Linux",
+        "On Windows a conversation may run only Windows PowerShell commands, each approved on its "
+        "own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run there.",
         "These are the real limits.",
         "Without that SQL, \"reads only\" and \"one row\" are only promises of this skill.",
         "Nothing binds the token to the project's host.",
@@ -392,6 +399,108 @@ class SentinelTests(unittest.TestCase):
                      "CONFIG ENDS IN the name.", "Show The First 50 rows."):
             self.assertTrue(_retired_in(text), text)
         self.assertEqual(_retired_in("A curl installed elsewhere is not found by name."), [])
+
+# Core's approval dialog and earlier turns as they are today. Since Core commit 73677b440
+# (2026-11-25) the dialog also offers "Allow for this request", which lets the identical
+# command run again without asking until the prompt finishes. Since Core commit 305c0dd10
+# (2026-10-25) Core keeps no fixed window of earlier turns: it replaces them with a summary
+# when a conversation outgrows the model's context budget.
+_CORE_PLUGIN = Path(__file__).resolve().parents[1]
+_CORE_DOCUMENTS = sorted(
+    path
+    for path in _CORE_PLUGIN.rglob("*.md")
+    if "tests" not in path.relative_to(_CORE_PLUGIN).parts
+)
+# Statements about Core that were true before those commits and are not any more.
+_CORE_STALE = (
+    "each approval applies to that one command only",
+    "10 earlier turns",
+    "within 12,000 characters",
+    "next turn fails",
+    "next turn does not start",
+    "refuses to start a turn",
+    "newest turns",
+    "no longer passed on",
+)
+# This skill's commands change something or cost credits, so the user is asked to
+# choose "Approve once" for them.
+# The disclosures, in any letter case: the dialog's three choices, what "Allow for this request"
+# repeats, and the request to choose "Approve once" for every command that changes something.
+_CORE_CHOICES = ('"approve once"', '"allow for this request"', '"deny"')
+_CORE_REPEAT = (
+    "identical command", "run again without asking", "until the current prompt finishes",
+)
+_CORE_CHOOSE = ('choose "approve once" for every', "a second time")
+_CORE_ASK = (
+    'choose "approve once" in the approval dialog for every', 'never "allow for this request"',
+)
+
+
+def _core_normalized(path: Path) -> str:
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def _core_lacks(path: Path, fragments: tuple[str, ...]) -> list[str]:
+    """Return the fragments a document lacks, ignoring letter case and line breaks."""
+    text = _core_normalized(path).lower()
+    return [fragment for fragment in fragments if fragment.lower() not in text]
+
+
+# AGENTS.md keeps its dated record of the old window as history, and a dated correction right
+# after that record gives today's reason. The old window may appear nowhere else.
+_CORE_AGENTS = _CORE_PLUGIN / "AGENTS.md"
+_CORE_WINDOW = ("10 earlier turns", "within 12,000 characters")
+_CORE_FIX = "\n- 2026-12-04 correction to the record above: "
+
+
+def _core_window_records(text: str) -> list[str]:
+    """Return each dated record that names the old window and that the correction follows."""
+    return [
+        record
+        for record in re.findall(r"^- \d{4}-\d{2}-\d{2}.*(?:\n  .+)*", text, re.MULTILINE)
+        if any(phrase in " ".join(record.split()) for phrase in _CORE_WINDOW)
+        and text.split(record, 1)[1].startswith(_CORE_FIX)
+    ]
+
+
+class CoreApprovalChoiceTests(unittest.TestCase):
+    def test_readme_names_both_choices(self) -> None:
+        readme = _CORE_PLUGIN / "README.md"
+        self.assertEqual(_core_lacks(readme, _CORE_CHOICES + _CORE_REPEAT), [])
+
+    def test_writes_ask_for_approve_once(self) -> None:
+        skill_md = next((_CORE_PLUGIN / "skills").glob("*/SKILL.md"))
+        self.assertEqual(_core_lacks(_CORE_PLUGIN / "README.md", _CORE_CHOOSE), [])
+        self.assertEqual(_core_lacks(skill_md, _CORE_ASK), [])
+
+    def test_fragments_ignore_case_and_line_breaks(self) -> None:
+        self.assertTrue(_core_lacks(_CORE_PLUGIN / "README.md", ("not in any readme 7f3a",)))
+        self.assertFalse(
+            _core_lacks(_CORE_PLUGIN / "README.md", tuple(f.upper() for f in _CORE_CHOICES))
+        )
+
+
+class CoreEarlierTurnsTests(unittest.TestCase):
+    def test_no_document_keeps_a_removed_core_rule(self) -> None:
+        for path in _CORE_DOCUMENTS:
+            text = path.read_text(encoding="utf-8")
+            if path == _CORE_AGENTS:
+                for record in _core_window_records(text):
+                    text = text.replace(record, "")
+            text = " ".join(text.split())
+            for phrase in _CORE_STALE:
+                with self.subTest(document=path.name, phrase=phrase):
+                    self.assertNotIn(phrase, text)
+
+    def test_agents_md_corrects_its_record_of_the_old_window(self) -> None:
+        text = _CORE_AGENTS.read_text(encoding="utf-8")
+        records = _core_window_records(text)
+        self.assertEqual(len(records), 1, records)
+        self.assertTrue(records[0].startswith("- 2026-10-16: "), records[0])
+        fix = re.match(r"\n(- .*(?:\n  .+)*)", text.split(records[0], 1)[1])
+        fix_text = " ".join(fix[1].split())
+        for fact in ("305c0dd10", "2026-10-25", "compaction", "summary", "rules are kept"):
+            self.assertIn(fact, fix_text)
 
 
 if __name__ == "__main__":

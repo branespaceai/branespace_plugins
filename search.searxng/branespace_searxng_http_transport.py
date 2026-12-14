@@ -14,10 +14,11 @@ import threading
 import urllib.parse
 import urllib.request
 from contextlib import suppress
+from dataclasses import dataclass
 from time import monotonic
 
 HTTP_MAX_RESPONSE_BYTES = 1024 * 1024
-_FRAME_HEADER = struct.Struct(">cQ")
+_FRAME_HEADER = struct.Struct(">ccQ")
 _INPUT_LENGTH = struct.Struct(">Q")
 _MAX_INPUT_BYTES = 256 * 1024
 _SUCCESS = b"S"
@@ -31,6 +32,13 @@ _PROVIDER_UNAVAILABLE = b"V"
 _NETWORK_FAILURE = b"N"
 _BODY_INVALID = b"B"
 _BODY_OVERSIZED = b"L"
+_PROVIDER_FAILED = b"F"
+# A success frame says how its body ended: its length or chunked framing
+# proved the end, or only the connection's close ended it, as a cut would.
+# A failure frame carries no body.
+_END_PROVEN = b"P"
+_END_AT_CLOSE = b"C"
+_NO_BODY = b"-"
 # Parent and child admit the same destinations: plain HTTP only to literal
 # loopback, HTTPS elsewhere, and always the instance's /search endpoint.
 _LOOPBACK_HOSTS = ("127.0.0.1", "::1")
@@ -51,6 +59,10 @@ _FAILURE_MESSAGES = {
     "transport_failed": "provider network failure",
     "provider_failed": "provider failed",
 }
+# Core reports only `timeout` and `transport_failed` as an unknown outcome. Every
+# other code is definite: the service gave a final answer, or the call failed
+# before any request byte left this process. A definite failure can still follow
+# a search that ran, such as a 5xx or a redirect after the POST.
 _TRANSPORT_ERRORS = {
     _TIMEOUT: "timeout",
     _REQUEST_REJECTED: "request_rejected",
@@ -62,6 +74,7 @@ _TRANSPORT_ERRORS = {
     _NETWORK_FAILURE: "transport_failed",
     _BODY_INVALID: "provider_failed",
     _BODY_OVERSIZED: "provider_failed",
+    _PROVIDER_FAILED: "provider_failed",
 }
 
 
@@ -78,8 +91,18 @@ class SearxngHttpTransportError(RuntimeError):
         super().__init__(_FAILURE_MESSAGES[failure_code])
 
 
-class _TransportSpawnTimeout(Exception):
-    pass
+@dataclass(frozen=True, slots=True)
+class SearxngHttpResponse:
+    """A 2xx body, and whether its framing proved where the body ended."""
+
+    body: bytes
+    # False when only the connection's close ended the body: a cut body looks
+    # the same, so the provider reports one that does not decode as unknown.
+    end_proven: bool
+
+
+class _TransportDeadlineBeforeRequest(Exception):
+    """The deadline passed before any child received the request frame."""
 
 
 class _TransportSpawnFailure(Exception):
@@ -144,7 +167,7 @@ class _TransportProcessAcquisition:
         if cleanup_process is not None:
             _kill_and_reap(cleanup_process)
         if timed_out:
-            raise _TransportSpawnTimeout
+            raise _TransportDeadlineBeforeRequest
         if failure is not None:
             raise _TransportSpawnFailure from failure
         if process is None:
@@ -195,7 +218,7 @@ def run_searxng_http_transport_process(
     *,
     timeout: int | float,
     max_response_bytes: int = HTTP_MAX_RESPONSE_BYTES,
-) -> bytes:
+) -> SearxngHttpResponse:
     """Run one admitted SearXNG request under one parent-owned absolute deadline."""
 
     timeout_seconds = _validated_timeout(timeout)
@@ -205,19 +228,26 @@ def run_searxng_http_transport_process(
         timeout_seconds=timeout_seconds,
         max_response_bytes=max_response_bytes,
     )
+    # Until the frame is written to a claimed child, no request byte can leave:
+    # the frame is the child's only copy of the request, and a child that starts
+    # after the deadline is killed and reaped without ever being sent it.
+    # Failures up to that point are definite, never an unknown outcome.
     try:
         custody_read_fd, custody_write_fd = os.pipe()
     except OSError as exc:
-        raise SearxngHttpTransportError("transport_failed") from exc
+        raise SearxngHttpTransportError("provider_failed") from exc
     acquisition = _TransportProcessAcquisition(custody_read_fd=custody_read_fd)
     try:
         try:
             acquisition.start()
             process = acquisition.acquire_until(deadline=deadline)
-        except _TransportSpawnTimeout as exc:
-            raise SearxngHttpTransportError("timeout") from exc
-        except (OSError, _TransportSpawnFailure, RuntimeError) as exc:
-            raise SearxngHttpTransportError("transport_failed") from exc
+        except (
+            _TransportDeadlineBeforeRequest,
+            OSError,
+            _TransportSpawnFailure,
+            RuntimeError,
+        ) as exc:
+            raise SearxngHttpTransportError("provider_failed") from exc
         except BaseException:
             cleanup_process = acquisition.abandon()
             if cleanup_process is not None:
@@ -227,17 +257,25 @@ def run_searxng_http_transport_process(
         try:
             remaining = deadline - monotonic()
             if remaining <= 0.0:
-                raise subprocess.TimeoutExpired(process.args, timeout_seconds)
+                raise _TransportDeadlineBeforeRequest
             output, _ = process.communicate(input=input_frame, timeout=remaining)
             if monotonic() >= deadline:
                 raise subprocess.TimeoutExpired(process.args, timeout_seconds)
+        except _TransportDeadlineBeforeRequest as exc:
+            _kill_and_reap(process)
+            raise SearxngHttpTransportError("provider_failed") from exc
         except subprocess.TimeoutExpired as exc:
             _kill_and_reap(process)
             raise SearxngHttpTransportError("timeout") from exc
+        except Exception as exc:
+            # The frame may already have been written, so the request may have left.
+            _kill_and_reap(process)
+            raise SearxngHttpTransportError("transport_failed") from exc
         except BaseException:
             _kill_and_reap(process)
             raise
 
+        # The child may have sent the request before it failed.
         if process.returncode != 0:
             raise SearxngHttpTransportError("transport_failed")
         return _parse_output(output, max_response_bytes=max_response_bytes)
@@ -283,7 +321,7 @@ def _spawn_transport_process(custody_read_fd: int) -> subprocess.Popen[bytes]:
 
 def _validated_timeout(value: object) -> float:
     if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
-        raise SearxngHttpTransportError("timeout")
+        raise SearxngHttpTransportError("provider_failed")
     return float(value)
 
 
@@ -294,7 +332,7 @@ def _require_searxng_url(value: object) -> None:
         or any(not 33 <= ord(character) <= 126 for character in value)
         or any(character in _REJECTED_URL_CHARACTERS for character in value)
     ):
-        raise SearxngHttpTransportError("transport_failed")
+        raise SearxngHttpTransportError("provider_failed")
     try:
         parsed = urllib.parse.urlsplit(value)
         port = parsed.port
@@ -302,7 +340,7 @@ def _require_searxng_url(value: object) -> None:
         if ":" in host:
             ipaddress.IPv6Address(host)
     except ValueError:
-        raise SearxngHttpTransportError("transport_failed") from None
+        raise SearxngHttpTransportError("provider_failed") from None
     if (
         parsed.scheme not in ("http", "https")
         or not host
@@ -318,7 +356,7 @@ def _require_searxng_url(value: object) -> None:
         or not set(parsed.path) <= set(_PATH_CHARACTERS)
         or any(segment in ("", ".", "..") for segment in parsed.path.split("/")[1:])
     ):
-        raise SearxngHttpTransportError("transport_failed")
+        raise SearxngHttpTransportError("provider_failed")
 
 
 def _input_frame(
@@ -329,18 +367,18 @@ def _input_frame(
 ) -> bytes:
     _require_searxng_url(request.full_url)
     if request.get_method() != "POST":
-        raise SearxngHttpTransportError("transport_failed")
+        raise SearxngHttpTransportError("provider_failed")
     body = request.data
     if type(body) is not bytes:
-        raise SearxngHttpTransportError("transport_failed")
+        raise SearxngHttpTransportError("provider_failed")
     if (
         type(max_response_bytes) is not int
         or not 1 <= max_response_bytes <= HTTP_MAX_RESPONSE_BYTES
     ):
-        raise SearxngHttpTransportError("transport_failed")
+        raise SearxngHttpTransportError("provider_failed")
     headers = dict(request.header_items())
     if any(type(name) is not str or type(value) is not str for name, value in headers.items()):
-        raise SearxngHttpTransportError("transport_failed")
+        raise SearxngHttpTransportError("provider_failed")
     payload = json.dumps(
         {
             "schema_version": 1,
@@ -357,20 +395,22 @@ def _input_frame(
         separators=(",", ":"),
     ).encode("ascii")
     if len(payload) > _MAX_INPUT_BYTES:
-        raise SearxngHttpTransportError("transport_failed")
+        raise SearxngHttpTransportError("provider_failed")
     return _INPUT_LENGTH.pack(len(payload)) + payload
 
 
-def _parse_output(output: object, *, max_response_bytes: int) -> bytes:
+def _parse_output(output: object, *, max_response_bytes: int) -> SearxngHttpResponse:
     if type(output) is not bytes or len(output) < _FRAME_HEADER.size:
         raise SearxngHttpTransportError("provider_failed")
-    status, body_length = _FRAME_HEADER.unpack_from(output)
+    status, end, body_length = _FRAME_HEADER.unpack_from(output)
     body = output[_FRAME_HEADER.size :]
     if body_length != len(body) or body_length > max_response_bytes:
         raise SearxngHttpTransportError("provider_failed")
     if status == _SUCCESS:
-        return body
-    if body:
+        if end not in (_END_PROVEN, _END_AT_CLOSE):
+            raise SearxngHttpTransportError("provider_failed")
+        return SearxngHttpResponse(body=body, end_proven=end == _END_PROVEN)
+    if body or end != _NO_BODY:
         raise SearxngHttpTransportError("provider_failed")
     try:
         failure_code = _TRANSPORT_ERRORS[status]
@@ -411,7 +451,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-FRAME_HEADER = struct.Struct(">cQ")
+FRAME_HEADER = struct.Struct(">ccQ")
 INPUT_LENGTH = struct.Struct(">Q")
 MAX_INPUT_BYTES = 256 * 1024
 MAX_RESPONSE_BYTES = 1024 * 1024
@@ -427,6 +467,10 @@ PROVIDER_UNAVAILABLE = b"V"
 NETWORK_FAILURE = b"N"
 BODY_INVALID = b"B"
 BODY_OVERSIZED = b"L"
+PROVIDER_FAILED = b"F"
+END_PROVEN = b"P"
+END_AT_CLOSE = b"C"
+NO_BODY = b"-"
 LOOPBACK_HOSTS = __LOOPBACK_HOSTS__
 HOST_CHARACTERS = __HOST_CHARACTERS__
 PATH_CHARACTERS = __PATH_CHARACTERS__
@@ -441,6 +485,40 @@ class RejectRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, file_pointer, code, message, headers, new_url):
         file_pointer.close()
         raise RedirectRejected
+
+class ConnectionState:
+    # Set only after the TCP connect and the TLS handshake have finished.
+    # http.client sends no request byte before connect() returns.
+    established = False
+
+class TrackedHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        ConnectionState.established = True
+
+class TrackedHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        ConnectionState.established = True
+
+class TrackedHTTPHandler(urllib.request.HTTPHandler):
+    # Plain HTTP goes only to literal loopback, as require_url admits it.
+    def http_open(self, request):
+        return self.do_open(TrackedHTTPConnection, request)
+
+class TrackedHTTPSHandler(urllib.request.HTTPSHandler):
+    # Built without arguments, so it keeps urllib's default verifying context
+    # and hostname check, exactly as the stock HTTPSHandler would.
+    def https_open(self, request):
+        return self.do_open(TrackedHTTPSConnection, request, context=self._context)
+
+def build_opener():
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        RejectRedirects(),
+        TrackedHTTPHandler(),
+        TrackedHTTPSHandler(),
+    )
 
 class BodyInvalid(Exception):
     pass
@@ -479,7 +557,12 @@ def require_url(value):
         raise ValueError
 
 def http_failure_status(value):
+    # A response arrived. A status outside this map is not guessed at.
     if type(value) is not int:
+        return PROVIDER_FAILED
+    if 100 <= value <= 199:
+        # http.client skips only 100 Continue, so another interim answer, such as
+        # 102 or 103, ends the read while the service may still run the request.
         return NETWORK_FAILURE
     if value in (400, 409, 422):
         return REQUEST_REJECTED
@@ -495,7 +578,7 @@ def http_failure_status(value):
         return TIMEOUT
     if 500 <= value <= 599:
         return PROVIDER_UNAVAILABLE
-    return NETWORK_FAILURE
+    return PROVIDER_FAILED
 
 def read_input():
     raw_length = sys.stdin.buffer.read(INPUT_LENGTH.size)
@@ -560,8 +643,8 @@ def custody_monitor(file_descriptor):
             pass
     os._exit(70)
 
-def write_frame(status, body):
-    sys.stdout.buffer.write(FRAME_HEADER.pack(status, len(body)) + body)
+def write_frame(status, end, body):
+    sys.stdout.buffer.write(FRAME_HEADER.pack(status, end, len(body)) + body)
     sys.stdout.buffer.flush()
 
 def read_body(response, max_response_bytes):
@@ -576,11 +659,33 @@ def read_body(response, max_response_bytes):
         if type(chunk) is not bytes:
             raise BodyInvalid
         if not chunk:
-            return b"".join(chunks)
+            # read1 returns b"" at the end of the stream without raising
+            # IncompleteRead, so a body cut short of its Content-Length would
+            # pass as whole. A cut chunked body raises IncompleteRead itself.
+            missing = getattr(response, "length", None)
+            if type(missing) is int and missing > 0:
+                raise http.client.IncompleteRead(b"", missing)
+            # The declared length was reached, or the chunked terminator
+            # arrived. Otherwise only the connection's close ended the body,
+            # and a body cut by a dropped connection looks the same.
+            if type(missing) is int or getattr(response, "chunked", None) is True:
+                return END_PROVEN, b"".join(chunks)
+            return END_AT_CLOSE, b"".join(chunks)
         total_bytes += len(chunk)
         if total_bytes > max_response_bytes:
             raise BodyOversized
         chunks.append(chunk)
+
+def failure_without_answer(error):
+    if not ConnectionState.established:
+        # No request byte left. urllib raises a network error, timeouts
+        # included, as URLError, an OSError: the service could not be reached.
+        return PROVIDER_UNAVAILABLE if isinstance(error, OSError) else PROVIDER_FAILED
+    if isinstance(error, TimeoutError) or (
+        isinstance(error, urllib.error.URLError) and isinstance(error.reason, TimeoutError)
+    ):
+        return TIMEOUT
+    return NETWORK_FAILURE
 
 def perform(payload):
     try:
@@ -591,28 +696,21 @@ def perform(payload):
             headers=payload["headers"],
             method="POST",
         )
-        opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}),
-            RejectRedirects(),
-        )
-        with opener.open(request, timeout=payload["timeout_seconds"]) as response:
-            return SUCCESS, read_body(response, payload["max_response_bytes"])
-    except TimeoutError:
-        return TIMEOUT, b""
+        with build_opener().open(request, timeout=payload["timeout_seconds"]) as response:
+            end, answer = read_body(response, payload["max_response_bytes"])
+            return SUCCESS, end, answer
     except urllib.error.HTTPError as error:
         status = http_failure_status(error.code)
         error.close()
-        return status, b""
-    except urllib.error.URLError as error:
-        return (TIMEOUT if isinstance(error.reason, TimeoutError) else NETWORK_FAILURE), b""
+        return status, NO_BODY, b""
     except RedirectRejected:
-        return NETWORK_FAILURE, b""
+        return PROVIDER_FAILED, NO_BODY, b""
     except BodyInvalid:
-        return BODY_INVALID, b""
+        return BODY_INVALID, NO_BODY, b""
     except BodyOversized:
-        return BODY_OVERSIZED, b""
-    except (http.client.HTTPException, OSError, ValueError):
-        return NETWORK_FAILURE, b""
+        return BODY_OVERSIZED, NO_BODY, b""
+    except Exception as error:
+        return failure_without_answer(error), NO_BODY, b""
 
 def main():
     if len(sys.argv) != 2:
@@ -620,11 +718,13 @@ def main():
     try:
         custody_fd = custody_descriptor(sys.argv[1])
         threading.Thread(target=custody_monitor, args=(custody_fd,), daemon=True).start()
-        status, body = perform(read_input())
+        status, end, body = perform(read_input())
     except BaseException:
-        status, body = NETWORK_FAILURE, b""
+        # A refused frame, destination or descriptor fails before any connection.
+        status = NETWORK_FAILURE if ConnectionState.established else PROVIDER_FAILED
+        end, body = NO_BODY, b""
     try:
-        write_frame(status, body)
+        write_frame(status, end, body)
     except BaseException:
         return 1
     return 0
@@ -647,6 +747,7 @@ del _placeholder, _value
 
 __all__ = (
     "HTTP_MAX_RESPONSE_BYTES",
+    "SearxngHttpResponse",
     "SearxngHttpTransportError",
     "run_searxng_http_transport_process",
 )

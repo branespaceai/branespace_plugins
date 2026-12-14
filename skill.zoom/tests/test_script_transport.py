@@ -50,11 +50,11 @@ class TransportTests(ScriptTestCase):
         )
         self.assertEqual(
             (token_headers["Accept-Encoding"], token_headers["User-Agent"]),
-            ("identity", "branespace-skill-zoom/0.1.0"),
+            ("identity", "branespace-skill-zoom/0.2.0"),
         )
         expected = {"Authorization": "Bearer " + FAKE_ACCESS, "Accept": "application/json"}
         expected.update(
-            {"Accept-Encoding": "identity", "User-Agent": "branespace-skill-zoom/0.1.0"}
+            {"Accept-Encoding": "identity", "User-Agent": "branespace-skill-zoom/0.2.0"}
         )
         self.assertEqual(api["headers"], expected)
         self.assertIsNone(api["body"])

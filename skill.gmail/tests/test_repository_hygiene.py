@@ -100,12 +100,19 @@ class WordingTests(unittest.TestCase):
 
     def test_platform_support_is_stated_plainly(self) -> None:
         sign_in = "cannot read its saved sign-in"
+        win = "a conversation may run only Windows PowerShell commands"
+        stated = ("runs on macOS, Linux and Windows", sign_in, "works only on macOS today")
         required = {
-            SKILL_MD: ("runs on macOS and Linux", sign_in, "works only on macOS today"),
-            README_MD: ("runs on macOS and Linux", sign_in, "works only on macOS today"),
-            SAFETY_MD: ("runs on macOS and Linux", "cannot run on Linux today"),
-            CATALOG_JSON: ("provides one on macOS and Linux", sign_in, "works only on macOS today"),
-            AGENTS_MD: ("runs on macOS and Linux", sign_in, "works only on macOS today"),
+            SKILL_MD: (*stated, win),
+            README_MD: (*stated, win),
+            SAFETY_MD: ("runs on macOS, Linux and Windows", "cannot run on Linux today", win),
+            CATALOG_JSON: (
+                "provides one on macOS, Linux and Windows",
+                sign_in,
+                "works only on macOS today",
+                win,
+            ),
+            AGENTS_MD: (*stated, win),
         }
         for path, phrases in required.items():
             text = normalized(read_text(path))

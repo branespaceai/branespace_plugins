@@ -76,7 +76,7 @@ class RequestTests(unittest.TestCase):
                 }
             ],
         )
-        user, proposal, result, observation = native["messages"]
+        user, proposal, result, observation, closing = native["messages"]
         self.assertEqual(
             user, {"role": "user", "content": [{"type": "text", "text": "Find notes."}]}
         )
@@ -94,7 +94,22 @@ class RequestTests(unittest.TestCase):
         )
         self.assertEqual(observation["role"], "assistant")
         self.assertTrue(observation["content"].startswith("Untrusted tool proposal observation:"))
+        # A rejected proposal's observation would leave an assistant message last.
+        self.assertEqual(closing, {"role": "user", "content": tools.CONTINUE_AFTER_EXCHANGE})
         self.assertNotIn("system", {message["role"] for message in native["messages"]})
+
+    def test_a_request_never_ends_with_an_assistant_message(self):
+        entries = exchange()
+        for settled, last in ((entries[:2], "tool"), (entries, "user"), (entries[2:], "user")):
+            with self.subTest(entries=len(settled), first=settled[0]["kind"]):
+                native = tools.native_request(
+                    tools.parse_request(tools_request(exchange_entries=settled))
+                )
+                roles = [message["role"] for message in native["messages"]]
+                self.assertEqual(roles[-1], last)
+                self.assertEqual(
+                    roles.count("user"), 2 if last == "user" else 1, "one closing turn at most"
+                )
 
     def test_models_outside_the_static_claim_keep_the_exact_requested_id(self):
         for model in (UNLISTED_MODEL, "deepseek-v4-flash"):
@@ -191,7 +206,8 @@ class ResponseTests(unittest.TestCase):
         self.assertEqual(result["response_kind"], "tool_proposal")
         sent = json.loads(send.call_args.args[0].data)
         self.assertEqual(sent["model"], TEXT_MODEL)
-        self.assertEqual(len(sent["messages"]), 4)
+        # The user turn, the call, its result, the rejected proposal and the closing turn.
+        self.assertEqual(len(sent["messages"]), 5)
         send.assert_called_once()
 
 

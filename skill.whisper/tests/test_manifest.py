@@ -48,7 +48,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], DISPLAY_NAME)
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_project_version_matches_the_manifest(self) -> None:
@@ -122,7 +122,6 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_data_and_independence(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
         for text in (raw["summary"], raw["description"]):
             self.assertEqual(_hidden_characters(text), [])
         description = raw["description"]
@@ -136,12 +135,10 @@ class CatalogTests(unittest.TestCase):
             "goes to the Agent's selected model provider",
             "treated as untrusted data",
             "words that were never said",
-            "runs on macOS and Linux",
+            "runs on macOS, Linux and Windows",
+            "since on Windows a conversation may run only Windows PowerShell commands",
             "not made or endorsed by the whisper.cpp project or by FFmpeg",
-            "not yet run on real recordings",
-            # Core installs signed Registry packages (ADR-176); this plugin is not published yet.
-            "This plugin has not been published to a Registry yet, so for now it is installed from "
-            "a local folder.",
+            "Not yet run on real recordings",
         ):
             self.assertIn(phrase, description)
 

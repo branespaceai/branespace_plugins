@@ -11,6 +11,7 @@ import re
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 
 from .websocket import WebSocketClosed
 
@@ -22,6 +23,55 @@ _PENDING_LIMIT = 64
 
 class SocketModeUnavailable(RuntimeError):
     """Content-free: intake ended and must not restart automatically."""
+
+
+# App id -> holders: its listener, and a start of that listener that is still connecting.
+_claims: dict[str, int] = {}
+_claims_guard = threading.Lock()
+
+
+def claimed(app_id: str) -> bool:
+    """Whether a listener in this process holds the app; the answer can change at once."""
+    with _claims_guard:
+        return app_id in _claims
+
+
+def _release(app_id: str) -> None:
+    with _claims_guard:
+        if _claims[app_id] > 1:
+            _claims[app_id] -= 1
+        else:
+            del _claims[app_id]
+
+
+def _hold(app_id: str):
+    """One more holder of a held claim; call the returned release exactly once."""
+    with _claims_guard:
+        _claims[app_id] += 1
+    return lambda: _release(app_id)
+
+
+@contextmanager
+def claim(app_id: str):
+    """One Socket Mode connection per Slack app, but only within this process.
+
+    Slack may send each envelope to any one of an app's open connections, and each
+    envelope is acknowledged on receipt. A second listener in this Branespace
+    backend would take and drop messages meant for the first one, so it is refused
+    instead. Another backend, computer or program using the same app is invisible
+    here and is not refused.
+
+    The block receives hold(): it keeps the claim past the block until the release
+    it returns is called, so a start that is still connecting can keep the app.
+    """
+    with _claims_guard:
+        if app_id in _claims:
+            raise SocketModeUnavailable("slack_app_busy")
+        _claims[app_id] = 1
+    try:
+        yield lambda: _hold(app_id)
+    finally:
+        _release(app_id)
 
 
 def _pairs(pairs):

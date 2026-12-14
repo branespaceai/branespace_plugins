@@ -199,7 +199,7 @@ SENTINELS = {
         " without a scope needs Full permissions, names no scope for sections, and ties a task's"
         " `memberships` field, which every command that reads a task requests, to"
         " `project_sections:read`, a scope it does not offer; and whether Asana rotates the refresh"
-        " token, which 0.1.0 cannot keep.",
+        " token, which the skill cannot keep.",
         "or `sections` or a command that reads a task fails with exit code 4, `forbidden`, for an object"
         " the account can open in Asana, the user takes the personal access token of step 3b instead.",
         "On `refresh_rotated` the saved sign-in no longer works: the user deauthorizes the app (My"
@@ -253,13 +253,13 @@ SENTINELS = {
         " section listing, so `sections` is expected to fail;",
         "to `project_sections:read`, a scope Asana does not offer, so `tasks`, `task`, `subtasks`,"
         " `stories`, `attachments` and `attachment-text` may fail too.",
-        "Third, whether Asana rotates the refresh token on refresh, which 0.1.0 cannot keep.",
+        "Third, whether Asana rotates the refresh token on refresh, which the skill cannot keep.",
         "or one of those commands fails with exit code 4, `forbidden`, for an object your account can open"
         " in Asana, use the personal access token of step 3b instead.",
         "If a command stops with `refresh_rotated`, the saved sign-in no longer works: deauthorize the app"
         " in Asana (My Settings > Apps), delete the file with `rm ~/.config/branespace-asana/token.json`,"
         " and sign in again. If the next command stops the same way, Asana rotates the refresh token on"
-        " every refresh, which 0.1.0 cannot keep: deauthorize the app again and save a personal access"
+        " every refresh, which the skill cannot keep: deauthorize the app again and save a personal access"
         " token (step 3b), whose line replaces `token.json`.",
         "It refuses unless stdin and stdout are terminals: a command Branespace starts directly has none,"
         " and the approval checklist denies a terminal wrapper such as `script` or `expect`, which fakes"
@@ -277,8 +277,8 @@ SENTINELS = {
         " history in your Branespace home, as plain files, but not command output.",
         "On macOS, `/usr/bin/python3` 3.9 uses LibreSSL with TLS 1.2 and the system's certificate file;"
         " whether it completes TLS to Asana has not been tried.",
-        "only your own terminal steps can, and whether the distribution's OpenSSL behaves as the script"
-        " expects is unverified.",
+        "No command has been run through it yet, and whether the distribution's OpenSSL behaves as the"
+        " script expects is unverified.",
         "The three OAuth facts of setup step 3, the out-of-band redirect, whether the read scopes reach"
         " sections and a task's memberships, and refresh token rotation, are unverified until the"
         " owner's first live test.",
@@ -308,14 +308,15 @@ SENTINELS = {
     AGENTS_MD: (
         "Never widen without an owner decision.",
         "No proxy, no redirect, no retry, no sleep, no cookie.",
-        "No 0.1.0 script holds a write route.",
+        "No script holds a write route.",
         "Its values never appear in arguments, the environment, stdout, stderr, errors or files",
         "the Agent never creates, reads or prints it.",
         "Only `sign-in` writes, and only the credential file;",
         "before it loads OpenSSL or touches a file or the network",
         "or only the result line when the prefix or environment check refuses",
-        "Owner decision D9 of 2026-10-02: the skill is an R&D candidate intended for the Branespace"
-        " Registry.",
+        # The owner's decision, and the release that followed it (Core's 0.1.0 Registry lock).
+        "Owner decision D9 of 2026-10-02: an R&D candidate for the Branespace Registry",
+        "it is now in Core's 0.1.0 Registry lock",
         "D2 both credentials, the user's own OAuth app with read scopes preferred and a personal access"
         " token as the fallback",
         "D4 read-only 0.1.0",

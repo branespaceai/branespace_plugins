@@ -49,8 +49,8 @@
   `POST` to `https://app.asana.com/-/oauth_token` per OAuth command and for
   `sign-in`. At most 7 requests in all. No proxy, no redirect, no retry, no
   sleep, no cookie. The downloader contacts a host only when it is exactly
-  one of `DOWNLOAD_HOSTS`, empty in 0.1.0, without the token, and follows no
-  redirect. No 0.1.0 script holds a write route.
+  one of `DOWNLOAD_HOSTS`, which is empty, without the token, and follows no
+  redirect. No script holds a write route.
 - **Credential.** The fixed file `~/.config/branespace-asana/token.json`,
   checked on open descriptors: not a link, the user's own, no group or world
   bits, at most 32 KiB, strict JSON with exactly `access_token` or exactly
@@ -86,11 +86,10 @@
   message per error code, and nothing on stderr. The README's four digest
   lines match the shipped files (tested), so any script change also changes
   the README and the version.
-- **Release status.** Owner decision D9 of 2026-10-02: the skill is an R&D
-  candidate intended for the Branespace Registry. `README.md` and
-  `catalog.json` each carry the one release-status sentence that
-  `tests/support.py` pins, and name the Registry nowhere else; change all
-  three together when the status changes.
+- **Release status.** Owner decision D9 of 2026-10-02: an R&D candidate for
+  the Branespace Registry; it is now in Core's 0.1.0 Registry lock. Only the
+  README's install sentence, pinned in `tests/support.py`, names the
+  Registry; the catalog does not (owner's catalog rewrite of 2026-11-30).
 - **Owner decisions of 2026-10-02.** D1 a skill with bundled stdlib scripts;
   D2 both credentials, the user's own OAuth app with read scopes preferred
   and a personal access token as the fallback; D4 read-only 0.1.0; D9 the
@@ -120,10 +119,12 @@
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
   Name an operating system only for something specific to it, and state the
-  platform status plainly: Core's computer resource runs on macOS and Linux,
-  and Windows has none. On Linux the skill is untested: Core's Linux computer
-  resource starts only on the one container runtime it was tested on, and
-  that image has no `/usr/bin/python3`.
+  platform status plainly: Core's computer resource runs on macOS, Linux and
+  Windows, but on Windows a conversation may run only Windows PowerShell
+  commands, each approved on its own, not the `/usr/bin/env` commands this
+  skill uses, so the skill cannot run there. On Linux the skill is untested:
+  Core's Linux computer resource starts only where
+  Branespace runs on a Python build it has verified.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; `asana_rest.py` stays within 900 lines,
   `asana_model.py` within 450, `asana_fetch.py` within 200 and

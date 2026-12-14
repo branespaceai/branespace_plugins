@@ -195,9 +195,12 @@ endorsed by Adobe.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux; there is none for Windows,
-and the script refuses to run there. On macOS the script uses Apple's
-`/usr/bin/python3`. On Linux the skill is plausible but untested: Core's
-Linux computer resource starts only on the exact Linux runtime it was tested
-on, which has no `/usr/bin/python3` until the distribution's python3
-package is installed, and no command has reached Adobe from Linux.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+there; the script also refuses to run there. On macOS the script uses Apple's
+`/usr/bin/python3`. On Linux the skill is plausible but untested: Core's Linux
+computer resource starts only where Branespace runs
+on a Python build it has verified, the script needs `/usr/bin/python3` from
+the distribution's python3 package, and no command has reached Adobe from
+Linux.

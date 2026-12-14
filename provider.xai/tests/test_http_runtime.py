@@ -80,7 +80,8 @@ class ComposedHttpTests(unittest.TestCase):
         self.assertEqual(sent, json.loads(native_request_bytes(prepared.native_request)))
         self.assertEqual(sent["model"], UNLISTED)
         self.assertIs(sent["store"], False)
-        self.assertEqual(sent["input"][-1]["role"], "assistant")
+        # The prior exchange is assistant data, and a fixed user turn ends the round.
+        self.assertEqual([item["role"] for item in sent["input"][-2:]], ["assistant", "user"])
         self.assertEqual(
             [(tool["type"], tool["name"]) for tool in sent["tools"]], [("function", "tool_0001")]
         )

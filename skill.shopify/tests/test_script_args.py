@@ -381,7 +381,7 @@ class SealedProcessTests(unittest.TestCase):
         self.assertEqual(code, 0, lines)
         script = hashlib.sha256(self.script.read_bytes()).hexdigest()
         model = hashlib.sha256((self.script.parent / MODEL.name).read_bytes()).hexdigest()
-        event = {"event": "script", "version": "0.1.0", "sha256": script, "model_sha256": model}
+        event = {"event": "script", "version": "0.2.0", "sha256": script, "model_sha256": model}
         self.assertEqual(lines[0], event)
         data = lines[-1]["data"]
         self.assertTrue(data["isolated"] and data["no_site"] and data["dont_write_bytecode"])

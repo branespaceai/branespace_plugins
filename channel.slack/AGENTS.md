@@ -22,7 +22,12 @@
   `wss://*.slack.com`, with no proxies, redirects or retries.
 - Acknowledge Socket Mode envelopes immediately; never backfill, replay or
   reconnect after unannounced loss. Only a Slack-announced refresh may replace
-  the socket, and only for the same verified app.
+  the socket, and only for the same verified app. Keep one Socket Mode
+  connection per app in the process (`socket_mode.claim`), held until a start
+  still connecting has ended: Slack may send each envelope to any one of the
+  app's connections, so a second would drop messages. The claim cannot see
+  other backends, computers or programs; the README tells users to use each
+  app with one home, on one computer, and with no other program.
 - A route is one workspace, bot, app, direct message and human user. Reject
   channels, threads, files, edits, bot messages and other workspaces.
 - One `chat.postMessage` per send; uncertain outcomes stay `outcome_unknown`.
@@ -58,6 +63,21 @@
 - The plugin keeps no local files, so no private folder or file lock exists.
 - User-facing text never says "this Mac". Say "this computer" or "the computer
   running Branespace", and name an OS only where the fact is specific to it.
+
+## Audit changes
+
+- 2026-12-04: The message age limit was 120 seconds, the same as Core's own
+  window, which Core checks again at queue admission, slightly later (Core
+  `channel_transport.py`, `require_channel_message`). `routing.MAX_AGE_SECONDS`
+  is now 100 seconds; `tests/test_routing.py` checks 90 and 110 seconds.
+- 2026-12-04: Two routes of one Slack app could listen at once in one backend,
+  each taking and acknowledging envelopes meant for the other.
+  `socket_mode.claim` now refuses the second listener (`slack_app_busy`).
+- 2026-12-05: A start that gave up while still connecting no longer releases
+  the claim early: its thread holds it until it ends, after closing any late
+  socket. Choosing a conversation is refused while the app is claimed
+  (`socket_mode.claimed`), as in `channel.telegram`, because a route paired
+  then could not listen alongside it. `tests/test_provider.py` checks both.
 
 ## R&D and release qualification
 

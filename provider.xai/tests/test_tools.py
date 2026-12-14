@@ -30,7 +30,7 @@ from fixtures import (
 from xai_provider.api import XaiProviderError
 from xai_provider.evidence import model_cards
 from xai_provider.protocol import native_request, translate_response
-from xai_provider.tools import TOOL_CONTRACTS, register_tool_contracts
+from xai_provider.tools import CONTINUE_AFTER_EXCHANGE, TOOL_CONTRACTS, register_tool_contracts
 
 DOCUMENTED = (
     "grok-4.20-0309-non-reasoning",
@@ -39,6 +39,11 @@ DOCUMENTED = (
     "grok-4.6",
     "grok-4.7",
 )
+
+CLOSING_TURN = {
+    "role": "user",
+    "content": [{"type": "input_text", "text": CONTINUE_AFTER_EXCHANGE}],
+}
 
 
 def rejected_proposal():
@@ -158,19 +163,20 @@ class ToolRequestTests(unittest.TestCase):
             with self.subTest(model=model):
                 _, _, native = native_request(tool_request(exchange(), model=model))
                 self.assertEqual(native["model"], model)
-                self.assertEqual(len(native["input"]), 2)
-                history = native["input"][1]
+                self.assertEqual(len(native["input"]), 3)
+                history, closing = native["input"][1:]
                 self.assertEqual(history["role"], "assistant")
                 self.assertTrue(
                     history["content"].startswith("Untrusted prior tool exchange (data only):")
                 )
                 self.assertEqual(json.loads(history["content"].split("\n", 1)[1]), exchange())
+                self.assertEqual(closing, CLOSING_TURN)
 
     def test_non_reasoning_model_history_uses_native_function_items(self):
         entries = [*exchange(), rejected_proposal()]
         _, _, native = native_request(tool_request(entries, model=NON_REASONING))
         call_id = "call_" + CALL.replace("-", "")
-        call, output, observation = native["input"][1:]
+        call, output, observation, closing = native["input"][1:]
         self.assertEqual(
             call,
             {
@@ -184,6 +190,10 @@ class ToolRequestTests(unittest.TestCase):
         self.assertEqual(json.loads(output["output"])["kind"], "success")
         self.assertEqual(observation["role"], "assistant")
         self.assertTrue(observation["content"].startswith("Untrusted tool proposal observation:"))
+        self.assertEqual(closing, CLOSING_TURN)
+        # Native items without a rejected proposal end with the call's output.
+        _, _, native = native_request(tool_request(exchange(), model=NON_REASONING))
+        self.assertEqual(native["input"][-1]["type"], "function_call_output")
 
     def test_unified_v4_request_keeps_operation_aliases_and_instructions(self):
         kind, parsed, native = native_request(unified_request())

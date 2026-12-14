@@ -6,7 +6,7 @@ import threading
 import time
 import unittest
 
-from slack_channel.socket_mode import SocketModeSession, SocketModeUnavailable
+from slack_channel.socket_mode import SocketModeSession, SocketModeUnavailable, claim, claimed
 from tests.doubles import APP, FakeSocket, envelope
 
 
@@ -136,6 +136,23 @@ class SocketModeTests(unittest.TestCase):
         self.assertTrue(socket.closed)
         with self.assertRaises(SocketModeUnavailable):
             value.receive(timeout=0.01)
+
+    def test_one_listener_per_app_in_this_process(self):
+        # Slack may send each envelope to any one of the app's open connections.
+        with claim(APP):
+            with self.assertRaises(SocketModeUnavailable), claim(APP):
+                pass
+            with claim("A0OTHERAPP"):
+                pass
+        with claim(APP):  # Released for the next listener, as /new requires.
+            pass
+        with claim(APP) as hold:
+            release = hold()
+        self.assertTrue(claimed(APP))  # A start still connecting keeps the app.
+        with self.assertRaises(SocketModeUnavailable), claim(APP):
+            pass
+        release()
+        self.assertFalse(claimed(APP))
 
 
 def _start(value):

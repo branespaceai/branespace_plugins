@@ -93,8 +93,7 @@ never uses a shell.
   the rest of the text out of view: the Agent never writes three spaces in a
   row in the subject or the body, or three line breaks in a row in the body.
   The body holds at most 3,000 characters, so that the review fits in one
-  reply: Branespace passes on only the newest turns, within 12,000
-  characters.
+  reply.
 - **Plain text only.** An HTML body can load remote images, including
   tracking pixels, when it is opened, and can hide where a link really goes.
   A plain-text body cannot load images, and any link in it is visible.
@@ -120,7 +119,7 @@ never uses a shell.
   quotation marks of any kind with only spaces between them into a draft,
   and rewords text that has such a pair; quotes around words stay.
 - **No attachments.** `--attach` reads local files and uploads them to Gmail.
-- **No automatic retry.** A timeout or a transient error can happen after
+- **No retry by the Agent.** A timeout or a transient error can happen after
   Gmail already stored the draft, and a retry could leave a duplicate. Treat
   such an outcome as unknown: search threads with QUERY `in:drafts`, show the
   user the date and subject of what you find, and ask. An agreed draft whose
@@ -128,7 +127,13 @@ never uses a shell.
   of an interrupted or failed turn. The Agent runs that check first when the
   user asks for the draft again, and until the check is complete each reply
   restates the draft's recipients, its subject and the opening of its body,
-  because Branespace passes on only the newest turns.
+  because a later turn may see older turns only as a summary.
+- **gog's own retry.** gog repeats a request once, after one second, when
+  Google answers with a server error (HTTP 5xx), and offers no option to turn
+  that off. If Google had stored the draft before answering with the error,
+  two drafts exist although gog reports one success. So after every
+  successful create the Agent tells the user to delete one copy if Drafts
+  shows two.
 - **The user sends.** The skill never sends. Gmail web has been reported to
   re-wrap long lines of a plain-text draft when it is sent without edits
   (gogcli issue 1058), so the user should glance at the draft in Gmail.
@@ -181,9 +186,9 @@ conversation.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, but the Agent can run gog
-only when Branespace runs on macOS (see below). There, if a Keychain dialog
-is pending, gog gives up after about 30 seconds (exit code 1,
+Core's computer resource runs on macOS, Linux and Windows, but the Agent can
+run gog only when Branespace runs on macOS (see below). There, if a Keychain
+dialog is pending, gog gives up after about 30 seconds (exit code 1,
 `keyring connection timed out`). The user then runs the setup step 8 Gmail
 check in their own terminal (answering N if gog asks to re-authorize) and
 chooses Always Allow only if the dialog names gog, for every such dialog; a
@@ -199,3 +204,7 @@ session, and that keyring needs a password (`GOG_KEYRING_PASSWORD`) that the
 sealed environment does not supply. Sign-ins saved in a Secret Service
 keyring from the user's terminal are not visible to it, so the skill cannot
 run on Linux today.
+
+On Windows a conversation may run only Windows PowerShell commands, each
+approved on its own, not the `/usr/bin/env` commands this skill uses, so the
+skill cannot run there.

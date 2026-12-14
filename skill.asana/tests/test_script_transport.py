@@ -45,7 +45,7 @@ HEADERS = {
     "Accept": "application/json",
     "Accept-encoding": "identity",
     "Authorization": "Bearer " + FAKE_PAT,
-    "User-agent": "branespace-skill-asana/0.1.0",
+    "User-agent": "branespace-skill-asana/0.2.0",
 }
 
 
@@ -227,7 +227,7 @@ class RequestShapeTests(ScriptTestCase):
                 "Accept": "application/json",
                 "Accept-encoding": "identity",
                 "Content-type": "application/x-www-form-urlencoded",
-                "User-agent": "branespace-skill-asana/0.1.0",
+                "User-agent": "branespace-skill-asana/0.2.0",
             },
         )
 

@@ -67,6 +67,26 @@ confirmation:
 
 Carrying these into the other gog skills is a separate owner decision.
 
+Correction of 2026-12-05: the owner's snapshot decision (Owner decisions,
+2026-12-05) settles the read in the second item: before an update, the write
+Run now reads the RANGE once more, as the snapshot. It also makes putting a
+snapshot back, at the user's request, the one exception to the first item's
+rule that no cell of an update's VALUES comes from a read. The rest of these
+items still await owner confirmation.
+
+Correction of 2026-12-05, after the audit of 2026-12-04: the notes above
+that the other gog skills lack these items are out of date. The audit gave
+the Gmail, Google Calendar, Google Contacts and Google Drive
+skills Core's current reason in their Earlier turns item, which also says
+that a summary is not a message or line that restates GOG or ACCOUNT
+(each `SKILL.md`, Before the first command, item 5), and their READMEs now
+name the dialog's three choices. Gmail, the one of them that writes, asks
+the user to choose Approve once for every command that saves a draft (its
+README, Approving each command, and its `SKILL.md`, item 6). Gmail's
+checklist still has no note that the dialog doubles each backslash; the
+other three change nothing in Google. Whether the owner keeps these changes
+is open, as the sentence above says.
+
 ## Owner decisions
 
 The owner made these decisions on 2026-10-16 for the sibling gog skills.
@@ -92,6 +112,65 @@ This plugin adopts them unchanged from its first version, 0.1.0:
   folder whose name starts with a dot, in any letter case, and the tests
   also refuse a path with a `.` or `..` part. These sentences are worded the
   same in every gog skill.
+
+On 2026-12-05 the owner decided, for this plugin:
+
+- **Snapshot before an update.** In the owner's words: "We could do some
+  kind of snapshot of the sheet state before our update. So, if rows get
+  mixed up, users have at least a chance to 'undo' the change." A range
+  names cells by position and Google's `values.update` has no precondition,
+  so a sort or an inserted or deleted row between the review and the user's
+  agreement could make an update overwrite another record (audit finding of
+  2026-12-04). Now, in the Run of the agreement, right before
+  `sheets update`, the Agent reads exactly the reviewed RANGE once more with
+  "read range", alone, and writes only if every cell shows what the review
+  showed; otherwise it writes nothing, shows what changed and offers a new
+  review. After the write it states the snapshot, the RANGE and the values
+  it held, within the reply limits, and says that this narrows the window
+  but does not close it. It tells the user once that Google Sheets' version
+  history (File > Version history) can restore the spreadsheet, an append
+  included. Putting a snapshot back is a new, separately reviewed update,
+  made only from a snapshot still visible verbatim in an earlier message;
+  otherwise the Agent reads again and reviews, and never writes from
+  memory. No command or option was added.
+- **Windows wording**, approved the same day: Core's computer resource runs
+  on macOS, Linux and Windows (the local Windows computer resource plugin,
+  an R&D candidate), but on Windows a conversation may run only Windows
+  PowerShell commands, each approved on its own, not the `/usr/bin/env`
+  commands this skill uses, so the skill cannot run there. The skill's
+  behaviour is unchanged; only the stated reason changed.
+
+Judgment call made while implementing the snapshot, as the owner asked:
+appends get no header re-read. An append reuses no reviewed position: Google
+finds the end of the table when it writes and inserts new rows, so a sort or
+an inserted row cannot make it overwrite anything, and there is nothing to
+put back. A re-read would catch only a change to the table's first rows or
+columns, such as an inserted column or a blank row above the header, neither
+of which makes an append overwrite a value, at the cost of one more approval
+and the top rows sent to the model provider again for every append. Instead
+`updatedRange` shows a misplaced append, and the user checks after each
+append that the new rows sit at the end of the table, once, under the right
+headings.
+
+Review fixes of 2026-12-05 to the snapshot, made on a review's findings
+within the owner's decision above. First, the review shows an update's
+current values as JSON rows like VALUES, every cell as text, padded with
+`""` to the RANGE's rows and columns, each value longer than 100 characters
+cut to its first 100 and `...`, and hidden characters escaped; the snapshot
+is written the same way and compared with it character for character, so
+an empty cell keeps its place. Google's `ValueRange` says "For output,
+empty trailing rows and columns will not be included" (spreadsheets.values
+reference, read 2026-12-05), and gog prints `"values": []` when Google
+returns none (v0.48.1 `internal/cmd/sheets.go:150-158`). Second, a restore
+writes a number only for a canonical decimal, such as `3.5` but not `007`
+or `3.50`: gog's `sheets get` sets no render option without `--render`
+(`internal/cmd/sheets.go:141-143`), Google's default is `FORMATTED_VALUE`
+(spreadsheets.values.get reference), and `RAW` stores values "as-is"
+(`ValueInputOption` reference), so a number written for `007` would lose
+its zeros. The review says that a code such as `42` stored as text comes
+back as a number and that a rounded display comes back rounded. References
+are under <https://developers.google.com/workspace/sheets/api/reference/rest/v4/>.
+Not verified live.
 
 ## Repository invariants
 
@@ -130,9 +209,20 @@ This plugin adopts them unchanged from its first version, 0.1.0:
   never starts with `=`, `+`, `-` or `@`, never holds hidden characters or
   three spaces in a row, and an update never writes empty text; an update's
   RANGE covers only the cells the user asked to change, and no cell of its
-  VALUES comes from a read; the write runs after the user's agreement, from
-  the review verbatim, and the review asks for Approve once; no automatic
-  retry after an uncertain outcome.
+  VALUES comes from a read, except when the user asks to put back a
+  snapshot; the write runs after the user's agreement, from the review
+  verbatim, and the review asks for Approve once; right before an update,
+  in that Run, the Agent reads exactly its RANGE once more with "read
+  range", alone, as the snapshot, writes only if every cell still shows what
+  the review showed, compared as JSON padded with `""` to the RANGE, and
+  states the snapshot after the write; a restore writes a number only for a
+  canonical decimal; appends have no snapshot (Owner decisions and review
+  fixes, 2026-12-05); no automatic retry after an uncertain outcome. gog's
+  `RetryTransport` repeats any request once, one second after an HTTP 5xx, and
+  `sheets append` and `sheets update` do not opt out with `WithoutRetries`
+  (v0.48.1 and v0.48.2 source, found 2026-12-04), so the documents disclose
+  that an append can land twice, the Agent asks the user to check the end of
+  the table after each append, and exit code 7 is uncertain for a write.
 - **Bounded reads.** A range names both corners on one sheet, at most 100
   rows and 500 cells per read and 20 rows and 100 cells per update; never a
   named range, whole columns or a sheet title alone, and never formulas,
@@ -173,19 +263,22 @@ This plugin adopts them unchanged from its first version, 0.1.0:
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the allowlist, the prefixes and tails, the request shapes, the
-  values and range rules, the forbidden-mention inventory (backticked spans
-  and unquoted `gog`, `drive` or `sheets` command words, against every
-  top-level gog v0.48.1 command and alias), the safety sentences,
-  item-for-item parity of the README and `safety.md` checklists, the
-  exit-code guidance, the sign-in lines and canonical block, the environment
-  check, every user terminal line, the fenced-block tags in `README.md` and
-  `setup.md` and the frontmatter.
+  values and range rules, the snapshot read right before an update, its
+  JSON comparison and its statement after the write, the restore's number
+  rule, the forbidden-mention inventory (backticked spans and unquoted `gog`,
+  `drive` or `sheets` command words, against every top-level gog v0.48.1
+  command and alias), the safety sentences, item-for-item parity of the README
+  and `safety.md` checklists, the exit-code guidance, the sign-in lines and
+  canonical block, the environment check, every user terminal line, the
+  fenced-block tags in `README.md` and `setup.md` and the frontmatter.
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
   Name an operating system only for something specific to it, and state
-  plainly that Core's computer resource runs on macOS and Linux but this
-  skill works only on macOS today, because on Linux gog run by Branespace
-  cannot read its saved sign-in.
+  plainly that Core's computer resource runs on macOS, Linux and Windows but
+  this skill works only on macOS today, because on Windows a conversation
+  may run only Windows PowerShell commands, each approved on its own, not
+  the `/usr/bin/env` commands this skill uses, and on Linux gog run by
+  Branespace cannot read its saved sign-in (Owner decisions, 2026-12-05).
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; no directory below the plugin root mixes files and
   folders, so the reference pages sit beside `SKILL.md` rather than in a

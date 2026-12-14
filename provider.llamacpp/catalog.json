@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.llamacpp",
+  "summary": "Chat, image understanding, structured responses, function tools and embeddings through llama-server on this computer.",
+  "description": "Sends prompts, attached images, function definitions, settled tool exchanges and text to embed only to llama-server processes on this computer, at a loopback address. Works with a single-model server; router mode is not supported. Uses the model the server already serves and never calls its model load, unload or download endpoints. Optional API key. Embeddings use a second server started with --embedding. Function tools require Core's exact-model check. This plugin works with llama.cpp. It is not made or endorsed by the llama.cpp project. Not yet run against a live llama.cpp server."
+}

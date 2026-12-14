@@ -6,6 +6,7 @@ import ast
 import json
 import re
 import unittest
+from pathlib import Path
 
 from tests.fakes import (
     COLLECTION,
@@ -357,9 +358,11 @@ class EgressFactTests(unittest.TestCase):
         self.assertIn("The script contacts no other host.", normalized(hosts))
 
     def test_the_release_status_is_one_sentence_in_the_readme(self):
+        # Since the owner's catalog rewrite of 2026-11-30 the README's install sentence is the
+        # one place that names the Registry, and no "Release status" remains.
         text = normalized(read_text(README_MD))
         self.assertEqual(text.count(RELEASE_STATUS), 1)
-        self.assertEqual(text.count("Release status"), 1)
+        self.assertNotIn("Release status", text)
         self.assertEqual(text.count("Registry"), RELEASE_STATUS.count("Registry"))
 
     def test_the_other_recipients_and_the_profile_are_named_everywhere(self):
@@ -381,6 +384,105 @@ class EgressFactTests(unittest.TestCase):
             if name != "SKILL.md":
                 self.assertIn("memory", text, name)
             self.assertIn("other tool" if name == "SKILL.md" else "without", text, name)
+
+# Core's approval dialog and earlier turns as they are today. Since Core commit 73677b440
+# (2026-11-25) the dialog also offers "Allow for this request", which lets the identical
+# command run again without asking until the prompt finishes. Since Core commit 305c0dd10
+# (2026-10-25) Core keeps no fixed window of earlier turns: it replaces them with a summary
+# when a conversation outgrows the model's context budget.
+_CORE_PLUGIN = Path(__file__).resolve().parents[1]
+_CORE_DOCUMENTS = sorted(
+    path
+    for path in _CORE_PLUGIN.rglob("*.md")
+    if "tests" not in path.relative_to(_CORE_PLUGIN).parts
+)
+# Statements about Core that were true before those commits and are not any more.
+_CORE_STALE = (
+    "each approval applies to that one command only",
+    "10 earlier turns",
+    "within 12,000 characters",
+    "next turn fails",
+    "next turn does not start",
+    "refuses to start a turn",
+    "newest turns",
+    "no longer passed on",
+)
+
+
+# The disclosures, in any letter case: the dialog's three choices, what "Allow for this request"
+# repeats, and the request to choose "Approve once" for every command that changes something.
+_CORE_CHOICES = ('"approve once"', '"allow for this request"', '"deny"')
+_CORE_REPEAT = (
+    "identical command", "run again without asking", "until the current prompt finishes",
+)
+
+
+def _core_normalized(path: Path) -> str:
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def _core_lacks(path: Path, fragments: tuple[str, ...]) -> list[str]:
+    """Return the fragments a document lacks, ignoring letter case and line breaks."""
+    text = _core_normalized(path).lower()
+    return [fragment for fragment in fragments if fragment.lower() not in text]
+
+
+class CoreApprovalChoiceTests(unittest.TestCase):
+    def test_readme_names_both_choices(self) -> None:
+        readme = _CORE_PLUGIN / "README.md"
+        self.assertEqual(_core_lacks(readme, _CORE_CHOICES + _CORE_REPEAT), [])
+
+    def test_fragments_ignore_case_and_line_breaks(self) -> None:
+        self.assertTrue(_core_lacks(_CORE_PLUGIN / "README.md", ("not in any readme 7f3a",)))
+        self.assertFalse(
+            _core_lacks(_CORE_PLUGIN / "README.md", tuple(f.upper() for f in _CORE_CHOICES))
+        )
+
+
+# AGENTS.md keeps its records of Core as it was, dated or pinned to a commit, as history. A record
+# that names a removed Core rule may stay only when a dated correction follows it right away; the
+# removed rules may appear nowhere else.
+_CORE_AGENTS = _CORE_PLUGIN / "AGENTS.md"
+_CORE_FIX = re.compile(r"\n- \d{4}-\d{2}-\d{2} correction to the record above: ")
+
+
+def _core_corrected_records(text: str) -> list[str]:
+    """Return each record that names a removed Core rule and that a dated correction follows."""
+    return [
+        record
+        for record in re.findall(r"^- .*(?:\n  .+)*", text, re.MULTILINE)
+        if any(phrase in " ".join(record.split()) for phrase in _CORE_STALE)
+        and _CORE_FIX.match(text.split(record, 1)[1])
+    ]
+
+
+class CoreEarlierTurnsTests(unittest.TestCase):
+    def test_no_document_keeps_a_removed_core_rule(self) -> None:
+        for path in _CORE_DOCUMENTS:
+            text = path.read_text(encoding="utf-8")
+            if path == _CORE_AGENTS:
+                for record in _core_corrected_records(text):
+                    text = text.replace(record, "")
+            text = " ".join(text.split())
+            for phrase in _CORE_STALE:
+                with self.subTest(document=path.name, phrase=phrase):
+                    self.assertNotIn(phrase, text)
+
+    def test_only_a_record_with_a_dated_correction_is_kept(self) -> None:
+        record = "- 2026-10-01: Core passes on at most\n  10 earlier turns within 12,000 characters."
+        fix = "\n- 2026-12-05 correction to the record above: Core compacts them now.\n"
+        self.assertEqual(_core_corrected_records(record + fix), [record])
+        for text in (
+            record + "\n",
+            record + "\n- 2026-12-05: Core compacts them now.\n",
+            record + "\n\n- 2026-12-05 correction to the record above: later.\n",
+            "- 2026-10-01: Core reads files.\n" + fix,
+        ):
+            self.assertEqual(_core_corrected_records(text), [], text)
+
+    def test_agents_md_holds_no_record_of_a_removed_rule_today(self) -> None:
+        text = _CORE_AGENTS.read_text(encoding="utf-8")
+        self.assertEqual(_core_corrected_records(text), [])
 
 
 if __name__ == "__main__":

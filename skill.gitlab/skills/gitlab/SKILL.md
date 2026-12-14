@@ -30,20 +30,25 @@ token's scope and the user's approval of each command are what stop it.
 
 Do not use it to merge, close, reopen, edit or delete issues, merge requests
 or notes, to approve or review merge requests, to label, assign or lock, to
-push, clone or check out code, to run, retry or cancel pipelines or jobs, to
-read job logs, artifacts, CI/CD variables, secrets or releases, to change
-project settings, to sign in, or for other GitLab services. For those, tell
-the user that this skill cannot do it and that they can do it on GitLab.
+add notes to tasks or other work items that are neither issues nor
+incidents, to push, clone or check out code, to run, retry or cancel
+pipelines or jobs, to read job logs, artifacts, CI/CD variables, secrets or
+releases, to change project settings, to sign in, or for other GitLab
+services. For those, tell the user that this skill cannot do it and that
+they can do it on GitLab.
 
 ## Before the first command
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and stop.
-   Core's computer resource runs on macOS and Linux, but on Linux it has not
-   been verified that glab run by Branespace can read its saved sign-in from
-   the keyring, so this skill is supported only on macOS today.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux
+   and Windows, but on Windows a conversation may run only Windows
+   PowerShell commands, not the `/usr/bin/env` commands this skill uses, and
+   on Linux it has not been verified that glab run by Branespace can read
+   its saved sign-in from the keyring, so this skill is supported only on
+   macOS today.
 2. **Setup is the user's.** glab must already be installed and signed in by
    the user in their own terminal ([setup.md](setup.md)). Never run
    `glab auth`, `glab config`, `glab alias` or `glab token`, and never run
@@ -267,13 +272,28 @@ Exact syntax, output shapes and exit codes are in [commands.md](commands.md).
 2. In the same Run, first run "view project" for HOST and PROJECT, and stop
    if `archived` is true or, for a new issue, `issues_enabled` is false. For
    a note, also read the target in this Run: "read issue" for an issue,
-   whose `web_url` must be `https://HOST/PROJECT/-/issues/NUMBER` (PROJECT
-   may differ in upper and lower case), or "read merge request" for a merge
-   request, whose `iid` must equal NUMBER and whose `web_url` must be
+   whose `issue_type` must be `issue` or `incident`, whose `author` must not
+   be `support-bot` and whose `web_url` must be
+   `https://HOST/PROJECT/-/work_items/NUMBER` or
+   `https://HOST/PROJECT/-/issues/NUMBER` (PROJECT may differ in upper and
+   lower case), or "read merge request" for a merge request, whose `iid`
+   must equal NUMBER and whose `web_url` must be
    `https://HOST/PROJECT/-/merge_requests/NUMBER` (PROJECT may differ in
-   upper and lower case); otherwise stop. Stop too if the target's
-   `discussion_locked` is true. Use "note on issue" only on an issue and
-   "note on merge request" only on a merge request.
+   upper and lower case); otherwise stop. Current GitLab links an issue as
+   `/-/work_items/NUMBER`, the form that tasks and other work items share,
+   and older GitLab as `/-/issues/NUMBER`, the form that incidents keep;
+   "note on issue" posts on any of them, so only `issue_type` shows that the
+   target is an issue or an incident. GitLab's Support Bot, user name
+   `support-bot`, is the author of every Service Desk ticket, and a
+   project's Service Desk template can give a ticket the type `issue`, so
+   the author is checked too: GitLab emails each public note on a ticket to
+   its external participants, people without a GitLab account. Not
+   detected: a Support Bot with another user name, which self-managed
+   GitLab gives it when `support-bot` was taken, and external participants
+   added to an issue or incident with `/add_email`, who get the same
+   emails. Stop too if the target's `discussion_locked` is true. Use "note
+   on issue" only on an issue or an incident and "note on merge request"
+   only on a merge request.
 3. Show the complete write in the conversation first: the project's
    `web_url` from "view project" (which shows the host) and its visibility;
    for a note, the target type, number and title, and whether an issue is
@@ -340,12 +360,14 @@ Exact syntax, output shapes and exit codes are in [commands.md](commands.md).
    lets a later read-only check find the write, and it is the only HTML in
    the body.
 7. **Outcome.** The write succeeded only if glab exits 0 and stdout is exactly
-   one URL of the expected form: `https://HOST/PROJECT/-/issues/N` for a new
-   issue, or for a note `https://HOST/PROJECT/-/issues/NUMBER#note_ID` or
-   `https://HOST/PROJECT/-/merge_requests/NUMBER#note_ID` (PROJECT may differ
-   in upper and lower case). Exit code 126 or 127, launch failed (no exit
-   code or output), an option error that starts with `unknown flag:`,
-   `unknown shorthand flag:`, `flag needs an argument:` or
+   one URL of the expected form: for a new issue
+   `https://HOST/PROJECT/-/work_items/N` or `https://HOST/PROJECT/-/issues/N`,
+   for a note on an issue `https://HOST/PROJECT/-/work_items/NUMBER#note_ID`
+   or `https://HOST/PROJECT/-/issues/NUMBER#note_ID`, and for a note on a
+   merge request `https://HOST/PROJECT/-/merge_requests/NUMBER#note_ID`
+   (PROJECT may differ in upper and lower case). Exit code 126 or 127, launch
+   failed (no exit code or output), an option error that starts with
+   `unknown flag:`, `unknown shorthand flag:`, `flag needs an argument:` or
    `invalid argument`, or the `failed to read the access token` error means
    nothing was sent. glab reports these before it contacts GitLab; tell the
    user and do not run the check. Anything else, such as deadline exceeded,

@@ -156,10 +156,12 @@ Nothing enforces this Profile; it is your choice.
 
 ## Platforms
 
-Core's computer resource runs on macOS and Linux, and Windows has none. On
-Linux the skill is untested: Core's Linux computer resource starts only on the
-one container runtime it was tested on, and that image has no
-`/usr/bin/python3`. The scripts keep their state in
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+there. On Linux the skill is untested: Core's Linux computer resource
+starts only where Branespace runs on a Python build it has
+verified. The scripts keep their state in
 `~/Library/Application Support/Branespace/Mailopoly` on macOS and in
 `~/.local/share/branespace/mailopoly` on Linux. The `sign-in`, `activate`,
 `deactivate` and `resolve` steps need a terminal of your own on the computer

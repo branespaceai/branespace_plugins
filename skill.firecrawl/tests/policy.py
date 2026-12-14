@@ -77,6 +77,14 @@ _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan")
 # refused as a margin, so the rule does not copy Firecrawl's handle and reserved-path lists.
 _X_HOSTS = ("x.com", "twitter.com", "mobile.twitter.com")
 _X_SUFFIXES = (".x.com", ".twitter.com")
+# Firecrawl's billing page and scrape documentation (read on 2026-12-04): Firecrawl does not
+# fetch LinkedIn. Third-party data providers answer profile and company pages, also on country
+# and mobile subdomains such as uk.linkedin.com and m.linkedin.com, for 5 to 40 credits a page
+# plus format surcharges, in place of the 1-credit scrape. Every subdomain and path is refused
+# as a margin, as for X. Short links such as lnkd.in stay allowed, as t.co does for X: those
+# pages name only linkedin.com URLs, and a textual check cannot see where a link redirects.
+_LINKEDIN_HOSTS = ("linkedin.com",)
+_LINKEDIN_SUFFIXES = (".linkedin.com",)
 _CREDENTIAL_QUERY = re.compile(
     r"token|secret|password|passwd|api.?key|authorization|credential|signature"
     r"|^code$|^sig$|^auth$|^key$|^session(?:id|_id)?$",
@@ -470,6 +478,9 @@ def _check_host(host: str, url: str) -> None:
         _fail(f"a target URL names no local or ambiguous host: {url!r}")
     if host in _X_HOSTS or host.endswith(_X_SUFFIXES):
         _fail(f"a target URL is not on X (Twitter), which Firecrawl bills through Grok: {url!r}")
+    if host in _LINKEDIN_HOSTS or host.endswith(_LINKEDIN_SUFFIXES):
+        _fail("a target URL is not on LinkedIn, which Firecrawl bills through third-party data "
+              f"providers: {url!r}")
     try:
         address = ipaddress.ip_address(host)
     except ValueError:

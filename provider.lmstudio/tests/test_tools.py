@@ -16,6 +16,7 @@ from tool_fixtures import (
 
 from lmstudio_provider.api import LmStudioProviderError
 from lmstudio_provider.protocol import native_request, translate_response
+from lmstudio_provider.tools import CONTINUE_AFTER_EXCHANGE
 
 
 class ToolCodecTests(unittest.TestCase):
@@ -89,14 +90,18 @@ class ToolCodecTests(unittest.TestCase):
         self.assertEqual(messages[0], {"role": "system", "content": INSTRUCTIONS})
         self.assertEqual(
             [message["role"] for message in messages],
-            ["system", "user", "assistant", "tool", "assistant"],
+            ["system", "user", "assistant", "tool", "assistant", "user"],
         )
+        # A rejected proposal's observation would leave an assistant message last.
+        self.assertEqual(messages[-1], {"role": "user", "content": CONTINUE_AFTER_EXCHANGE})
         call = messages[2]["tool_calls"][0]
         self.assertEqual(call["function"], {"name": ALIAS, "arguments": '{"count":1}'})
         self.assertRegex(call["id"], r"^[A-Za-z0-9]{9}$")
         self.assertEqual(messages[3]["tool_call_id"], call["id"])
         self.assertEqual(json.loads(messages[3]["content"])["text_content"], NOTE)
         self.assertEqual(json.loads(messages[4]["content"].split("\n", 1)[1]), entries[2])
+        _, body = native_request(tool_request(3, entries[:2]))
+        self.assertEqual(body["messages"][-1]["role"], "tool")
         with self.assertRaises(LmStudioProviderError):
             native_request(tool_request(3, entries[:1]))
         invalid = tool_request(4)

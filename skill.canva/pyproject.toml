@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-canva"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace Canva skill that drives mcporter against Canva's hosted MCP server (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

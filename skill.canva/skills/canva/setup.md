@@ -30,8 +30,10 @@ same steps in more detail.
   script, as commands.md describes, and that form is not verified.
 - Linux: npm with Node.js 24 or later; there is no standalone build for
   Linux. Not verified.
-- Windows has no Branespace computer resource, so the skill cannot run
-  there.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there.
 
 Then check it:
 

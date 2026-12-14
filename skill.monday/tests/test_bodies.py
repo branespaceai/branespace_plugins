@@ -173,8 +173,8 @@ class AcceptedBodyTests(unittest.TestCase):
             check_body(_update(update_html("a" * (MAX_UPDATE + 1))))
 
     def test_names_and_texts_of_one_change_fit_its_review(self) -> None:
-        # At most 3,000 characters of names and texts in one change, so that its review fits what
-        # Branespace passes on to later turns; numbers values do not count.
+        # At most 3,000 characters of names and texts in one change, so that its review fits one
+        # short reply; numbers values do not count.
         full = {"long_text": {"text": "l" * MAX_LONG_TEXT}, "text": "t" * MAX_TEXT}
         self.assertEqual(sum((MAX_LONG_TEXT, MAX_TEXT)), MAX_REVIEW_TEXT)
         self.assertEqual(check_body(_change(full)), "CHANGE")

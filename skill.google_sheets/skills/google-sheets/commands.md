@@ -8,7 +8,8 @@ may run, in full, and nothing else. Any other gog command is forbidden.
 Each command is one Branespace computer action:
 
 - `executable`: `/usr/bin/env`, the exact executable the Web Shell computer
-  plan admits. `/usr/bin/env` runs its first argument as the program.
+  plan admits on macOS and Linux. `/usr/bin/env` runs its first argument as
+  the program.
 - `arguments`: literal argv entries. No shell parses them, so quotes, spaces,
   backslashes, `$`, `;` and newlines inside an argument are passed as they
   are.
@@ -162,7 +163,8 @@ repeat the others. Always write `sheets metadata`; never `sheets info` or
 The values of one bounded range, as the text the user sees in Google Sheets.
 RANGE is `'TITLE'!FIRST:LAST`, with TITLE between single quotes and each
 single quote inside it written twice. It covers at most 100 rows and 500
-cells and stays inside the sheet's `rowCount` and `columnCount`.
+cells and stays inside the sheet's `rowCount` and `columnCount`. The same
+form takes the snapshot right before an update (section 6).
 
 ```json
 {"executable": "/usr/bin/env", "arguments": ["GOG", "--account=ACCOUNT", "--json", "--no-input", "--readonly", "--wrap-untrusted", "--enable-commands-exact=drive.ls,sheets.metadata,sheets.get,sheets.append,sheets.update", "sheets", "get", "SPREADSHEET_ID", "RANGE"], "cwd": "WORK_DIR"}
@@ -237,7 +239,23 @@ VALUES has exactly as many rows, and cells in each row, as RANGE.
 {"executable": "/usr/bin/env", "arguments": ["GOG", "--account=ACCOUNT", "--json", "--no-input", "--wrap-untrusted", "--enable-commands-exact=drive.ls,sheets.metadata,sheets.get,sheets.append,sheets.update", "sheets", "update", "SPREADSHEET_ID", "RANGE", "--values-json=VALUES", "--input=RAW"], "cwd": "WORK_DIR"}
 ```
 
-Cells B5 and C5 of the sheet Budget 2026:
+Right before the update, in the Run of the user's agreement, read exactly
+the same RANGE once more with section 4: this read is the snapshot. Request
+it alone and wait for its result. Write its values as the review wrote the
+current values: a JSON array of rows with every cell as text, exactly as
+many rows and cells as RANGE, `""` for each cell the read leaves out, and
+each text longer than 100 characters cut to its first 100 followed by
+`...`. Run the update only if that JSON is the same as the review's,
+character for character; otherwise write nothing, show the user what
+changed and offer a new review (SKILL.md, Writing values, steps 3 and 5).
+For B5:C5, a read that shows only the text `Open` for B5 is written
+`[["Open",""]]`, and one that shows no values is written `[["",""]]`.
+Cells B5 and C5 of the sheet Budget 2026, first the snapshot, then the
+update:
+
+```json
+{"executable": "/usr/bin/env", "arguments": ["GOG", "--account=ACCOUNT", "--json", "--no-input", "--readonly", "--wrap-untrusted", "--enable-commands-exact=drive.ls,sheets.metadata,sheets.get,sheets.append,sheets.update", "sheets", "get", "SPREADSHEET_ID", "'Budget 2026'!B5:C5"], "cwd": "WORK_DIR"}
+```
 
 ```json
 {"executable": "/usr/bin/env", "arguments": ["GOG", "--account=ACCOUNT", "--json", "--no-input", "--wrap-untrusted", "--enable-commands-exact=drive.ls,sheets.metadata,sheets.get,sheets.append,sheets.update", "sheets", "update", "SPREADSHEET_ID", "'Budget 2026'!B5:C5", "--values-json=[[\"Paid\",120]]", "--input=RAW"], "cwd": "WORK_DIR"}
@@ -257,6 +275,13 @@ Rules:
   text.
 - An update replaces each cell's value, and any formula in it. VALUES holds
   no empty text `""`, which would clear a cell.
+- The snapshot and the update are separate requests, not a lock: Google's
+  update has no precondition, so a change in the seconds between them, while
+  the update's approval waits, is not caught. After the write, the reply
+  states the snapshot, the RANGE and the values it held, or only the RANGE
+  when they are too long for one reply. Putting those values back is a new
+  update with its own review and snapshot (SKILL.md, Writing values, steps
+  10 and 11).
 - Never use `--fail-on-formula-error`, `--copy-validation-from` or
   `--dry-run`; never write a range wider or taller than the agreed one.
 
@@ -278,7 +303,7 @@ values, so these statements are what a later check works from.
 | 4 | Sign-in missing, expired or revoked. | Stop. Never relay any `gog auth` line gog prints. A `gog auth add` line is either bare, which would request every default Google service with full access, or names `--services sheets` or `--services drive` without `--readonly`, which would request full access to change, delete and share every Drive file; `gog auth service-account set` would replace the sign-in with full Drive and Sheets access. The user repeats the sign-in line they used in setup step 6 exactly, with `--force-consent`, in their own terminal ([setup.md](setup.md)). If setup worked in the user's terminal, a `GOG_` variable there (such as `GOG_HOME` or `GOG_KEYRING_BACKEND`) or an `XDG_CONFIG_HOME` or `XDG_DATA_HOME` setting may be the cause (setup step 5). |
 | 5 | Not found. | Nothing was written. Check the ID came from gog output; the spreadsheet may be deleted, or the account may have lost access. |
 | 6 | Permission denied. | Nothing was written. Stop and tell the user; read the reason in stderr, and never relay gog's hint. `insufficient authentication scopes` means the sign-in lacks the access the command needs: on a write, the user signed in without the writes, or on any command a later sign-in for the same account (such as another gog skill's own line) replaced this one. For either cause, the user repeats setup step 6 ([setup.md](setup.md)). If the Google Sheets API or the Google Drive API is disabled, the user repeats setup step 2. If the user may not edit the spreadsheet, tell them. |
-| 7 | Rate limited. | Nothing was written. Stop; suggest trying later. |
+| 7 | Rate limited. | Reads: stop; suggest trying later. Writes: the outcome is uncertain, because gog repeats a request after a Google server error and Google may have stored the first attempt; check as in row 8. |
 | 8 | Temporary Google or network failure. | Reads: you may try once more. Writes: never retry, the outcome is uncertain: for an update, read the same RANGE once and show the user what it holds; for an append, ask the user to look at the end of the table in Google Sheets. |
 | 10 | gog's OAuth client is missing. | Stop. The user repeats setup steps 5 and 6 ([setup.md](setup.md)); never relay gog's hint. If setup worked in the user's terminal, a `GOG_` variable there (such as `GOG_HOME` or `GOG_KEYRING_BACKEND`) or an `XDG_CONFIG_HOME` or `XDG_DATA_HOME` setting is the likely cause (setup step 5). |
 | any, output or stderr mentions a service account | gog is using a stored service-account key for this address, which asks Google for full Drive and Sheets access. | Stop and tell the user: the skill's least-access limits do not hold for this address. Never run, relay or suggest `gog auth service-account` commands. The user checks setup step 7 ([setup.md](setup.md)). |

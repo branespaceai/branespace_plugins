@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-whisper"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace local transcription skill that drives whisper.cpp's whisper-cli (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

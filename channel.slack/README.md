@@ -1,6 +1,6 @@
 # Branespace Slack channel
 
-`ai.branespace.channel.slack` 0.3.0 is a standalone R&D plugin for talking to a
+`ai.branespace.channel.slack` 0.4.0 is a standalone R&D plugin for talking to a
 Branespace Agent from your Slack direct message with a Branespace app, including
 one-use approvals. It is based on the Slack channel demo 0.1.0 and Accepted
 ADR-170, and follows the iMessage and WhatsApp channel plugins' boundaries.
@@ -14,7 +14,7 @@ Mode.
 
 Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
 To install from a development checkout, pass the parent `branespace_plugins`
-directory and Core’s `plugins` directory as explicit source roots.
+directory and Core's `plugins` directory as explicit source roots.
 
 ## Setup
 
@@ -40,8 +40,9 @@ Open **System → Modules → Slack** in the matching Web Shell:
 5. In **System → Settings → Connections**, add a **Slack Workspace** connection
    with both tokens and make it the default. Branespace stores them as ordinary
    connection secrets; the plugin's setup never sees them. Later, the token
-   fields on the Slack module page can replace either one. On Linux and Windows,
-   read the token note under [Platforms](#platforms) first.
+   fields on the Slack module page can replace either one. Where Core's
+   credential vault is unavailable, read the token note under
+   [Platforms](#platforms) first.
 6. Open the **Branespace** app in Slack and send it any message, so your direct
    message exists. Then choose **Another account**, **Choose a conversation**, your
    name, and a saved Agent Profile. Review submission, replies and approval-detail
@@ -82,10 +83,13 @@ container). Windows is implemented but has not been run on a real Windows
 machine; its branches are covered only by tests with injected doubles. No
 system has been checked against a live Slack workspace yet.
 
-Token note (a Core limitation, outside this plugin): today the only store Core
-can write secrets to is the macOS Keychain. On Linux and Windows, saving typed
-tokens in the Connections settings fails. Until Core has a secret
-store there, Core accepts read-only `env:` references instead. Set
+Token note (a Core limitation, outside this plugin): Core writes typed tokens to
+its credential vault: the macOS Keychain, an encrypted vault for your account
+on Windows, and on Linux the Secret Service of the desktop session that the
+Branespace backend runs in, which must already be running with its default
+collection unlocked. Where that vault is unavailable, such as on a Linux server
+without a desktop session, saving typed tokens in the Connections settings
+fails, and Core accepts read-only `env:` references instead. Set
 `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` both where you run the command and in
 the Core backend's environment, then run this with the same `--home` and
 `--plugin-source-root` options you use with `branespace plugins`:
@@ -141,6 +145,19 @@ verified app before the old one closes (ADR-170, 2026-09-28 clarification). Any
 other disconnect, silent socket, identity change or revocation stops intake and
 pauses the route; re-enable it locally after checking the cause.
 
+Use each Slack app with one Branespace home, on one computer, and with no other
+program: Slack may send each event to any one of the app's open connections
+([Slack docs](https://docs.slack.dev/apis/events-api/using-socket-mode)), so a
+second connection would take, acknowledge and drop messages meant for the
+first. Within one Branespace backend, one conversation per Slack app listens.
+While it does, choosing a conversation for that app is refused (Branespace says
+the conversation list could not be read), and enabling another conversation of
+that app pauses it at once and marks it as needing attention. Pause the
+listening conversation first, or pair a second person with a second Slack app.
+A connection attempt still running when listening stops keeps the app busy
+until it ends. Another home, computer or program using the same app is neither
+detected nor refused.
+
 Each reply is one `chat.postMessage`. Slack's acceptance means posted, not read.
 A refused post dispatches nothing. A timeout, lost response or mismatched result
 remains `outcome_unknown` and is never resent. Text Slack would truncate is
@@ -165,7 +182,7 @@ ruff check slack_channel tests
 ```
 
 Run the same suite on macOS and on Linux; a `python:3.14-slim` container with
-no network is enough. The plugin has 124 focused tests: routing and admission,
+no network is enough. The plugin has 131 focused tests: routing and admission,
 the Web API client, the WebSocket client against an in-process server, Socket
 Mode handover and liveness, setup guidance, the manifest, the per-system browser
 opener and the bounded process runner. Windows branches run on macOS and Linux

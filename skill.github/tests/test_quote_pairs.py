@@ -17,6 +17,7 @@ from tests.support import (
     COMMANDS_MD,
     QUOTE_MARKS,
     README_MD,
+    REPO_OPTION,
     SAFETY_MD,
     SETUP_MD,
     SKILL_MD,
@@ -26,7 +27,7 @@ from tests.support import (
     read_text,
 )
 
-_REPO = "--repo=OWNER/REPO"
+_REPO = REPO_OPTION
 _MARKER = "\n\n<!-- branespace-github:20261001-1430-kqzv -->"
 # Pairs that can look like an argument boundary: ASCII, single, typographic, mixed and look-alike
 # quotes, two spaces, a no-break or ideographic space, a line separator, which the dialog does

@@ -101,26 +101,28 @@ class AcceptedDraftTests(unittest.TestCase):
         _draft(json.dumps(json.loads(_new(body="\u00e9t\u00e9")), separators=(",", ":")))
 
     def test_full_texts_fit_one_argument_when_plain(self) -> None:
-        # A full body of plain letters with a full subject fits 8,192 bytes; quotes, line breaks
-        # and escaped characters can exceed it, and then the whole argument is refused.
-        full = _new(to=[f"p{n}@example.com" for n in range(MAX_RECIPIENTS)],
-                    subject="s" * MAX_SUBJECT, body="b" * MAX_BODY)
-        self.assertLessEqual(len(full.encode("utf-8")), MAX_ARGUMENT_BYTES)
-        _draft(full)
-        # Line breaks alone never reach the cap: each is two bytes in JSON.
+        # A full body of plain letters with a full subject fits 8,192 bytes, even with the ten
+        # longest addresses; many quotes, line breaks or escaped characters can exceed it, and
+        # then the whole argument is refused.
+        for to in ([f"p{n}@example.com" for n in range(MAX_RECIPIENTS)], _long_addresses()):
+            full = _new(to=to, subject="s" * MAX_SUBJECT, body="b" * MAX_BODY)
+            self.assertLessEqual(len(full.encode("utf-8")), MAX_ARGUMENT_BYTES)
+            _draft(full)
+        # A line break on every other character still fits: each is two bytes in JSON.
         lines = _new(to=[f"p{n}@example.com" for n in range(MAX_RECIPIENTS)],
                      subject="s" * MAX_SUBJECT, body="a\n" * (MAX_BODY // 2 - 1) + "aa")
         self.assertLessEqual(len(lines.encode("utf-8")), MAX_ARGUMENT_BYTES)
         _draft(lines)
-        # With 3,000 characters, quotes reach the cap only together with the longest addresses.
-        quotes = _new(to=[f"p{n}@example.com" for n in range(MAX_RECIPIENTS)],
-                      subject="s" * MAX_SUBJECT, body='"' * MAX_BODY)
-        self.assertLessEqual(len(quotes.encode("utf-8")), MAX_ARGUMENT_BYTES)
-        _draft(quotes)
+        # So does ordinary text with one letter in ten outside ASCII, as in Czech or Slovak.
+        accents = _new(to=[f"p{n}@example.com" for n in range(MAX_RECIPIENTS)],
+                       subject="s" * MAX_SUBJECT, body="abcdefghi\u00e1" * (MAX_BODY // 10))
+        self.assertLessEqual(len(accents.encode("utf-8")), MAX_ARGUMENT_BYTES)
+        _draft(accents)
         for oversized in (
             _new(body="\U0001f680" * MAX_BODY),
             _new(body="\u4e00" * MAX_BODY),
-            _new(to=_long_addresses(), subject="s" * MAX_SUBJECT, body='"' * MAX_BODY),
+            _new(body='"' * MAX_BODY),
+            _new(body=("a\n\n" * MAX_BODY)[: MAX_BODY - 1] + "a"),
         ):
             self.assertGreater(len(oversized.encode("utf-8")), MAX_ARGUMENT_BYTES)
             with self.assertRaisesRegex(AssertionError, "8192 bytes"):
@@ -225,7 +227,7 @@ class RejectedDraftTests(unittest.TestCase):
             (_new(body="a \nb"), "ends in a space"),
             (_new(body="a\u2028b"), "no control or invisible"),
             (_new(body="1 < 2"), "no '<'"),
-            (_new(body="b" * (MAX_BODY + 1)), "text of 1 to 3000"),
+            (_new(body="b" * (MAX_BODY + 1)), f"text of 1 to {MAX_BODY}"),
             (_new(subject="a   b"), "three spaces"),
             (_new(subject='Re: "plan"'), "no ASCII double quote"),
             (_new(body="a   b"), "three spaces or three line breaks"),

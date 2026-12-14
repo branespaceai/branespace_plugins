@@ -25,7 +25,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against mcporter 0.14.2 and Superhuman's
+Status: R&D candidate 0.2.0, written against mcporter 0.14.2 and Superhuman's
 hosted MCP server as documented on 2026-10-08. It has not been run against a
 live Superhuman account, and neither was the kick-start prototype it follows;
 every tool argument name in it is unconfirmed until your first live use. See
@@ -47,7 +47,7 @@ every tool argument name in it is unconfirmed until your first live use. See
   sources.
 - Only after you agree to the exact text: save a new draft, or a reply in a
   thread, in Superhuman's Drafts of your default account, with a plain-text
-  body of up to 3,000 characters, then read it back and compare it with what
+  body of up to 5,000 characters, then read it back and compare it with what
   you agreed to.
 
 It never sends, schedules, undoes, updates or discards anything, never
@@ -81,9 +81,11 @@ the name of Superhuman's server in your config file. The exact forms are in
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill is
-  supported only on macOS today (see [Platforms](#platforms)).
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`),
+  Linux (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`, Windows PowerShell
+  commands only); this skill is supported only on macOS today (see
+  [Platforms](#platforms)).
 - mcporter 0.14.2 or later installed on the same computer.
 - A Superhuman Mail account that may use Superhuman's MCP server (see setup
   step 1), and Chrome with the Superhuman Mail extension on that computer
@@ -151,7 +153,10 @@ not verified.
 Linux: use npm with Node.js 24 or later; mcporter publishes no standalone
 build for Linux. Not verified.
 
-Windows has no Branespace computer resource, so the skill cannot run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+run there.
 
 Then check it:
 
@@ -403,11 +408,10 @@ rm ~/.config/brane-superhuman/mcporter.json
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, so that any
-user can install it from there. Core does not yet install packages from the
-Registry (remote package acquisition is not admitted in the current
-milestone). Until it does, install it from a local copy of this repository,
-in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/superhuman-mail`
@@ -439,9 +443,14 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every mcporter command is a separate computer operation. The Web Shell asks
-"Allow this computer operation?" and shows the exact executable, every
-argument and the folder; each approval applies to that one command only.
-Before approving, check that:
+"Allow this computer operation?", shows the exact executable, every
+argument and the folder, and offers "Approve once", "Allow for this
+request" and "Deny". "Approve once" applies to that one command only.
+"Allow for this request" lets the identical command, with the same
+arguments in the same folder, run again without asking until the current
+prompt finishes; a new prompt asks again. Choose "Approve once" for every
+command that saves a draft, so that no draft can be saved a second time
+without your approval. Before approving, check that:
 
 - the executable is `/usr/bin/env` and the first argument is the mcporter path
   from the setup message, or, for an npm or Homebrew install, the node and cli
@@ -507,11 +516,13 @@ you ask for the draft again, the Agent runs the check first.
 
 - The skill text is platform-neutral. mcporter is a Node.js program that
   needs Node.js 24 or later, and it also ships a standalone build for macOS.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill is supported only on macOS today: mcporter publishes a
-  standalone build only for macOS, and starting an npm install by naming
-  node and the script has not been tried under Branespace, so the skill
-  loads on Linux, but it is not supported there.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there. This skill is supported only on macOS today: mcporter
+  publishes a standalone build only for macOS, and starting an npm install
+  by naming node and the script has not been tried under Branespace, so the
+  skill loads on Linux, but it is not supported there.
 - mcporter keeps its sign-in in a file, not a keyring, so no keychain or
   D-Bus access is involved on either system.
 - The skill runs mcporter only through the exact `/usr/bin/env` executable
@@ -621,7 +632,7 @@ you ask for the draft again, the Agent runs the check first.
   unless `message_limit` asks for more, which the skill never sends (not
   verified); a thread too long for one command's output cannot be read here.
 - Drafts: a subject of one line of 1 to 200 characters, a plain-text body of 1
-  to 3,000 characters, so that a review fits in one reply, with no `<` and no
+  to 5,000 characters, so that a review fits in one reply, with no `<` and no
   invisible characters, and 1 to 10 recipients for a new draft; a reply goes
   to its thread, never to everyone, with no cc, bcc or attachments. Whether
   Superhuman keeps `body` word for word, reads it as plain text or HTML, picks

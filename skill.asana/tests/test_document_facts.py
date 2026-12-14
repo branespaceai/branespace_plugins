@@ -6,6 +6,7 @@ import ast
 import json
 import re
 import unittest
+from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from tests.fakes import (
@@ -437,10 +438,59 @@ class EgressFactTests(unittest.TestCase):
             self.assertIn("`rm ~/.config/branespace-asana/token.json`", text, "the file goes first")
 
     def test_the_release_status_is_one_sentence_in_the_readme(self):
+        # Since the owner's catalog rewrite of 2026-11-30 the README's install sentence is the
+        # one place that names the Registry, and no "Release status" remains.
         text = normalized(read_text(README_MD))
         self.assertEqual(text.count(RELEASE_STATUS), 1)
-        self.assertEqual(text.count("Release status"), 1)
+        self.assertNotIn("Release status", text)
         self.assertEqual(text.count("Registry"), RELEASE_STATUS.count("Registry"))
+
+# Core's approval dialog and earlier turns as they are today. Since Core commit 73677b440
+# (2026-11-25) the dialog also offers "Allow for this request", which lets the identical
+# command run again without asking until the prompt finishes. Since Core commit 305c0dd10
+# (2026-10-25) Core keeps no fixed window of earlier turns: it replaces them with a summary
+# when a conversation outgrows the model's context budget.
+_CORE_PLUGIN = Path(__file__).resolve().parents[1]
+_CORE_DOCUMENTS = sorted(
+    path
+    for path in _CORE_PLUGIN.rglob("*.md")
+    if "tests" not in path.relative_to(_CORE_PLUGIN).parts
+)
+# Statements about Core that were true before those commits and are not any more.
+_CORE_STALE = (
+    "each approval applies to that one command only",
+    "10 earlier turns",
+    "within 12,000 characters",
+    "next turn fails",
+    "next turn does not start",
+    "refuses to start a turn",
+    "newest turns",
+    "no longer passed on",
+)
+
+
+def _core_normalized(path: Path) -> str:
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+class CoreApprovalChoiceTests(unittest.TestCase):
+    def test_readme_names_both_choices(self) -> None:
+        readme = _core_normalized(_CORE_PLUGIN / "README.md")
+        self.assertIn('offers "Approve once", "Allow for this request" and "Deny"', readme)
+        self.assertIn(
+            '"Allow for this request" lets the identical command, with the same arguments in the'
+            " same folder, run again without asking until the current prompt finishes",
+            readme,
+        )
+
+
+class CoreEarlierTurnsTests(unittest.TestCase):
+    def test_no_document_keeps_a_removed_core_rule(self) -> None:
+        for path in _CORE_DOCUMENTS:
+            text = _core_normalized(path)
+            for phrase in _CORE_STALE:
+                with self.subTest(document=path.name, phrase=phrase):
+                    self.assertNotIn(phrase, text)
 
 
 if __name__ == "__main__":

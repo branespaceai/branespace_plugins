@@ -154,7 +154,8 @@ def inspect_setup(*, access=None):
                 "Your direct message",
                 "unknown",
                 "Send the Branespace app any message in Slack, so your direct message appears "
-                "in Choose a conversation. The tokens are checked then.",
+                "in Choose a conversation. The tokens are checked then. While a conversation "
+                "with this Slack app is listening here, choosing one is refused: pause it first.",
             ),
         ],
         "actions": [

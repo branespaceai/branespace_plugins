@@ -1,6 +1,6 @@
 # Home Assistant for Branespace
 
-Version 0.1.0. R&D candidate.
+Version 0.2.0. R&D candidate.
 
 This plugin shows the entities, areas and devices of your own Home Assistant,
 and recent numeric history, inside Branespace. It is **read only**: it never
@@ -56,10 +56,10 @@ recorder; without it the tile shows the live state without a chart.
 
 Branespace stores no copy of your home. Records are read live for each request
 and forgotten afterwards; Home Assistant stays the only source. The address is
-a connection setting; the token is kept in Branespace's secret store (the
-system keychain on macOS, the secret service on Linux). On Windows without a
-Core secret store the token is an `env:` reference, which means it sits in
-plain text in the process environment.
+a connection setting; the token is kept in Branespace's secret store (the system
+keychain on macOS, an encrypted vault for your account on Windows, the secret
+service on Linux). Where that store is unavailable, the token is an `env:`
+reference, which means it sits in plain text in the process environment.
 
 ## Before you start: a dedicated Home Assistant user
 
@@ -84,7 +84,7 @@ differ.
 ## Install for development
 
 Find **Home Assistant** in the [Branespace Registry](https://registry.branespace.ai).
-To install from a development checkout, supply this repository and Core’s
+To install from a development checkout, supply this repository and Core's
 `plugins` directory as source roots.
 
 ```bash
@@ -122,7 +122,7 @@ nothing in Home Assistant.
   refused.
 - `https`: any host, with system certificate trust, TLS 1.2 or newer and host
   name verification. The token is sent only after the certificate verifies.
-  A self-signed or private CA certificate is not supported in 0.1.0.
+  A self-signed or private CA certificate is not supported yet.
 - `http`: the host is resolved first and admitted only if every address is
   loopback, private (RFC 1918), unique-local or link-local, and none is a
   cloud metadata address. The connection then goes to that address. Public
@@ -136,7 +136,7 @@ nothing in Home Assistant.
   otherwise); a larger answer fails that read instead of returning part of
   the home. Name resolution itself is bounded only by the system resolver.
 
-## Privacy policy (fixed in 0.1.0)
+## Privacy policy (not configurable)
 
 - **Excluded domains:** `person`, `device_tracker`, `zone`, `camera`, `image`,
   `geo_location`, `calendar`, `conversation`, `persistent_notification`,

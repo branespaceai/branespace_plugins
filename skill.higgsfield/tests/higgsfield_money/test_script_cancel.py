@@ -10,7 +10,7 @@ from higgsfield_harness import fakes_net as net, support as S
 
 RID = S.REQUEST_ID
 POST_HEADERS = {"Accept": "application/json", "Accept-Encoding": "identity", "Content-Length": "0"}
-POST_HEADERS.update({"User-Agent": "branespace-skill-higgsfield/0.1.0"})
+POST_HEADERS.update({"User-Agent": "branespace-skill-higgsfield/0.2.0"})
 POST_HEADERS["Authorization"] = "Key " + S.FAKE_KEY_ID + ":" + S.FAKE_SECRET
 PROMPTS = ("A red fox in the snow at dawn", "A quiet harbor at dusk", "A lighthouse in a storm")
 PROMPTS += ("A field of sunflowers", "An old map on a desk", "A paper boat on a pond")

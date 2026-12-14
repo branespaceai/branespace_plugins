@@ -1,6 +1,6 @@
 # Branespace Mattermost channel
 
-`ai.branespace.channel.mattermost` 0.1.0 is a standalone R&D plugin for talking to a
+`ai.branespace.channel.mattermost` 0.2.0 is a standalone R&D plugin for talking to a
 Branespace Agent from a direct message with a bot account on your own Mattermost
 server, including one-use approvals. It is built under Accepted ADR-170 and follows
 the Slack and Telegram channel plugins' boundaries. It is an independent plugin,
@@ -14,7 +14,7 @@ Unit tests use in-process fakes of the Mattermost REST API and event stream.
 
 Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
 To install from a development checkout, pass the parent `branespace_plugins`
-directory and Core’s `plugins` directory as explicit source roots.
+directory and Core's `plugins` directory as explicit source roots.
 
 ## What leaves this computer
 
@@ -120,12 +120,13 @@ The unit tests pass on macOS and on Linux (a `python:3.14-slim-bookworm` contain
 without network). Windows is implemented but has not been run on real Windows; its
 branches are covered only by tests that simulate it.
 
-Core itself, outside this plugin, stores typed tokens in the macOS Keychain or, on
-Linux, in an unlocked desktop Secret Service; it has no writable secret store on
-Windows. There, or on a Linux server without one, Core accepts a read-only `env:`
-reference instead. Set `MATTERMOST_BOT_TOKEN` both where you run the command and in
-the Core backend's environment, then run this with the same `--home` and
-`--plugin-source-root` options you use with `branespace plugins`:
+Core itself, outside this plugin, stores typed tokens in the macOS Keychain, in
+an encrypted vault for your account on Windows or, on Linux, in an unlocked
+desktop Secret Service. Where it cannot, such as on a Linux server without one,
+Core accepts a read-only `env:` reference instead. Set `MATTERMOST_BOT_TOKEN`
+both where you run the command and in the Core backend's environment, then run
+this with the same `--home` and `--plugin-source-root` options you use with
+`branespace plugins`:
 
 ```sh
 branespace connections onboard \

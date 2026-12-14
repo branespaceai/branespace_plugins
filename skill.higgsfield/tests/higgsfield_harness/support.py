@@ -168,19 +168,23 @@ P6 = (
 )
 P7 = (
     "Core's local computer resource runs on macOS. Its Linux and Windows computer resources "
-    "are R&D candidates that start only on the exact environments they were tested on: the "
-    "Linux one on two container runtimes, neither known to provide the /usr/bin/python3 "
-    "that this skill's Agent commands need, and the Windows one on Windows Server 2025; "
-    "Agent turns admit only the executable /usr/bin/env, which Windows does not have. So "
+    "start only on their supported environments: the Linux one, which has "
+    "not yet run this skill's Agent commands, where Branespace runs on a Python build it has "
+    "verified, and the Windows one on Windows 10 or later or Windows Server 2016 or later, on "
+    "x86-64 or ARM64 and not on a domain controller, tested only on Windows Server 2025. There "
+    "a conversation may run only Windows PowerShell commands, each approved on its own, not "
+    "the /usr/bin/env commands this skill uses. So "
     "this skill's Agent commands are supported only on macOS today; on Linux and Windows "
     "only its terminal steps are. Its tests pass on macOS and Linux, and it has not yet run "
     "on a real Windows computer."
 )
+# Since the owner's catalog rewrite of 2026-11-30 the catalog carries no release status;
+# the README's install sentence is the one place that names the Registry.
 P8 = (
-    "Release status: an R&D candidate intended for the Branespace Registry; it is not "
-    "published there yet, so for now it is installed from a local folder."
+    "Install a signed release through the [Branespace Registry]"
+    "(https://registry.branespace.ai/plugins), or use a local source folder for development."
 )
-P9 = "R&D candidate: not yet run against a live Higgsfield account."
+P9 = "Not yet run against a live Higgsfield account."
 MONEY = (
     "Write money amounts as a number followed by USD, such as 0.50 USD. Branespace reads a "
     "dollar sign followed by letters, or by digits joined to letters or a dash, such as $5k "
@@ -191,12 +195,8 @@ BALANCE = (
     "hard ceiling on what any generation can cost. A dedicated Higgsfield organization with "
     "a small balance is the practical budget for this skill."
 )
-SUMMARY = (
-    "Lets an Agent generate images and short videos with your own Higgsfield API key, after "
-    "a dollar estimate you agree to, one approved command at a time; works with Higgsfield "
-    "(R&D)."
-)
-SENTENCES = tuple(globals()["P" + str(number)] for number in range(1, 10))
+SUMMARY = "Generate images and short videos with Higgsfield after reviewing the estimated cost."
+SENTENCES = tuple(globals()["P" + str(number)] for number in range(1, 10) if number != 8)
 CATALOG_DESCRIPTION = CATALOG_HEAD + "".join(" " + sentence for sentence in SENTENCES)
 
 
@@ -484,7 +484,7 @@ class ScriptTestCase(unittest.TestCase):
         self.assertLessEqual(len(text), 65536, "stdout stays within 64 KiB")
         self.assertEqual(secret_fragments(text), [], "no piece of a secret is printed")
         if event:
-            first = {"event": "script", "name": ENTRY[name], "version": "0.1.0"}
+            first = {"event": "script", "name": ENTRY[name], "version": "0.2.0"}
             self.assertEqual(json.loads(lines[0]), dict(first, sha256=digests()))
         envelope = json.loads(lines[-1])
         schema = "branespace.skill.higgsfield.result.v1"

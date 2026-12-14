@@ -110,16 +110,55 @@ ENV_LINE = (
     "env | grep -oiE "
     "'^(https?_proxy|all_proxy|no_proxy|ssl_cert_file|ssl_cert_dir|curl_ca_bundle)='"
 )
-# Written in one block, in this order: the token is read without echo and written by the
-# shell's own printf, so it is in no command line, no history and no other process's argv.
+# What the token lines show when they wait for the token.
+TOKEN_PROMPT = "Notion token (hidden), then Return: "
+# Characters that a token never has but a shell command does: the loop empties a value with any of
+# them, with a space, a tab or another control character, or with fewer than 16 characters, such as
+# `fg`, and asks again. A quote or a backslash would also break the quoted header line.
+REFUSED_CHARACTERS = "'\"();$|&<>\\`"
+TOKEN_MIN_LENGTH = 16
+TOKEN_CHECK_LINE = (
+    f'NT_TOKEN=; while [ -z "$NT_TOKEN" ]; do printf \'{TOKEN_PROMPT}\'; '
+    "read -rs NT_TOKEN || { NT_TOKEN=; break; }; printf '\\n'; "
+    'case "$NT_TOKEN" in *[[:space:][:cntrl:]' + "".join("\\" + c for c in REFUSED_CHARACTERS)
+    + "]*) NT_TOKEN= ;; " + "?" * TOKEN_MIN_LENGTH + "*) ;; *) NT_TOKEN= ;; esac; done"
+)
+# Written in one block, in this order. The parentheses make the shell read the whole pasted block
+# before it runs any line, so `read -rs` waits for the token even in a shell that runs pasted lines
+# one at a time (macOS's bash 3.2), and make the block a subshell, so the token and the umask end
+# with it however it ends. Its first line turns off tracing and exporting and drops the name, for
+# the block only. Its second turns off job control in the block and makes it ignore Control-Z:
+# stopped at the prompt and resumed with `fg`, it would show the token as it is pasted, and with job
+# control on, as zsh with POSIX_JOBS leaves it, zsh would refuse the trap. It also drops a DEBUG
+# trap inherited from a bash with functrace or extdebug, which in bash 5.1 and 5.2 gives the
+# terminal back to the user's shell after `mkdir` and `chmod`, so the block still asks but stops in
+# `read -rs`, and a token pasted then goes to the user's shell. Its `ulimit -c 0` keeps the block
+# and its commands from leaving a core file, which would hold the token. The token is read in a loop
+# that shows its prompt and asks again after an empty line, so the Return that the user presses
+# after pasting the block is harmless whether or not the shell is already running it, and after
+# anything that cannot be the token, such as `fg` typed after Control-Z or a line of the block
+# pasted a second time, after which the token pasted next would run as a command. `trap - TSTP`
+# after the loop lets Control-Z stop the block again (under the trap, zsh hung after Control-Z
+# during `rm`), the next line says that nothing was saved if the loop ended without a token, and the
+# last line writes the file only when a token was entered and otherwise ends with status 0, which
+# keeps a shell with errexit open; `command` skips an alias or a function named rm. The token is
+# read without echo and written by the shell's own printf, so it is in no command line, no history
+# and no other process's argv.
 KEY_LINES = (
+    "(",
+    "set +x +a; unset NT_TOKEN",
+    "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    "read -rs NT_TOKEN",
-    f"printf 'header = \"Authorization: Bearer %s\"\\n' \"$NT_TOKEN\" > {CONFIG_FILE}",
-    "unset NT_TOKEN",
-    f"chmod 600 {CONFIG_FILE}",
+    TOKEN_CHECK_LINE,
+    "trap - TSTP",
+    "[ -n \"$NT_TOKEN\" ] || printf '\\nNothing was saved.\\n'",
+    '[ -z "$NT_TOKEN" ] || { '
+    f"command rm -f {CONFIG_FILE} && "
+    f"printf 'header = \"Authorization: Bearer %s\"\\n' \"$NT_TOKEN\" >| {CONFIG_FILE} && "
+    f"chmod 600 {CONFIG_FILE}; }}",
+    ")",
 )
 USER_TERMINAL_LINES = frozenset(
     {
@@ -283,10 +322,12 @@ _KEY_SPAN = re.compile(r'`"?([A-Za-z][A-Za-z0-9_-]*)"?`')
 def forbidden_mentions(text: str) -> Counter:
     """Count forbidden curl options, methods, routes, schemes and body keys outside fences.
 
-    `command -v` and `read -rs` are shell commands the user runs in their own terminal, not
-    curl options.
+    `command -v`, `read -rs`, `rm -f` and `ulimit -c` are shell commands the user runs in their
+    own terminal, not curl options.
     """
-    prose = _FENCE.sub("", text).replace("command -v", "command").replace("read -rs", "read")
+    prose = _FENCE.sub("", text)
+    for command in ("command -v", "read -rs", "rm -f", "ulimit -c"):
+        prose = re.sub(rf"\b{re.escape(command)}\b", command.split()[0], prose)
     counted: Counter = Counter()
     for option in _OPTION.findall(prose):
         if option not in ALLOWED_OPTIONS and not _FILE_MODE.fullmatch(option):

@@ -8,11 +8,14 @@ import unittest
 from pathlib import Path
 
 from tests.support import (
+    AGENTS_MD,
     CATALOG_JSON,
+    COMMANDS_MD,
     IGNORED_NAMES,
     README_MD,
     ROOT,
     SAFETY_MD,
+    SETUP_MD,
     SKILL_DIR,
     SKILL_MD,
     normalized,
@@ -37,6 +40,37 @@ _SECRET_SHAPES = re.compile(
 _DEVICE_WORDING = re.compile("(?i)" + "this" + " " + "mac" + r"\b")
 # Stale platform claims. Only the canonical "supported only on macOS today" may remain.
 _STALE_PLATFORM = re.compile("macOS" + "-only|(?<!supported )only on " + "macOS" + r"\b")
+# The Windows disclosure (2026-12-05), in any letter case: Core has had a Windows computer
+# resource since 2026-10-13, and since 2026-12-02 a conversation there may run only Windows
+# PowerShell commands, each approved on its own, not the commands this skill uses.
+WINDOWS = (
+    "Core's computer resource runs on macOS, Linux and Windows",
+    "on Windows a conversation may run only Windows PowerShell commands",
+    "each approved on its own",
+    "not the `/usr/bin/env` commands this skill uses",
+    "so the skill cannot run there",
+)
+# What SKILL.md's first rule tells the Agent about platforms, in any letter case.
+_SKILL_PLATFORMS = (
+    "if the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no computer",
+    "tell the user this skill cannot run here and stop",
+    "the keyring tools that Ortie uses probably cannot be reached from commands run by Branespace",
+    "so this skill is supported only on macOS today",
+)
+# The dated correction in AGENTS.md, in any letter case.
+_AGENTS_WINDOWS = (
+    "2026-12-05 correction: Core has had a Windows computer resource since 2026-10-13",
+    "since 2026-12-02 a conversation there may run Windows PowerShell commands",
+    "so the skill cannot run there",
+)
+
+
+def _lacks(path: Path, fragments: tuple[str, ...]) -> list[str]:
+    """Return the fragments a document lacks, ignoring letter case and line breaks."""
+    text = normalized(read_text(path)).lower()
+    return [fragment for fragment in fragments if fragment.lower() not in text]
+# What the documents said before that correction. AGENTS.md keeps it in its dated records.
+_STALE_WINDOWS = re.compile("Windows has " + "no|Windows has " + "none|runs on macOS and " + "Linux")
 
 
 def _walk(directory: Path):
@@ -108,18 +142,22 @@ class WordingTests(unittest.TestCase):
         for path in (SKILL_MD, README_MD, CATALOG_JSON):
             self.assertIn("supported only on macOS today", normalized(read_text(path)), path.name)
         for path in (SKILL_MD, SAFETY_MD, CATALOG_JSON):
-            self.assertIn("runs on macOS and Linux", normalized(read_text(path)), path.name)
-        self.assertIn(
-            "Core's computer resource runs on macOS and Linux, but on Linux the keyring tools "
-            "that Ortie uses probably cannot be reached from commands run by Branespace, so this "
-            "skill is supported only on macOS today.",
-            normalized(read_text(SKILL_MD)),
-        )
+            self.assertIn("runs on macOS, Linux and Windows", normalized(read_text(path)), path.name)
+        for path in (SKILL_MD, SAFETY_MD, SETUP_MD, README_MD):
+            self.assertEqual(_lacks(path, WINDOWS), [], path.name)
+        self.assertEqual(_lacks(SKILL_MD, _SKILL_PLATFORMS), [])
+        for path in (SKILL_MD, COMMANDS_MD, SAFETY_MD, SETUP_MD, README_MD, CATALOG_JSON):
+            self.assertNotRegex(normalized(read_text(path)), _STALE_WINDOWS, path.name)
+        self.assertEqual(_lacks(AGENTS_MD, _AGENTS_WINDOWS), [])
         # Every file, including AGENTS.md and the tests, whose own patterns are built from
         # fragments.
         for path in _files():
             text = normalized(read_text(path))
             self.assertNotRegex(text, _STALE_PLATFORM, path.relative_to(ROOT).as_posix())
+
+    def test_fragments_ignore_case_and_line_breaks(self) -> None:
+        self.assertEqual(_lacks(SKILL_MD, tuple(fragment.upper() for fragment in WINDOWS)), [])
+        self.assertEqual(_lacks(SKILL_MD, ("not in any document 7f3a",)), ["not in any document 7f3a"])
 
     def test_stale_platform_phrases_are_caught(self) -> None:
         for text in (

@@ -1,7 +1,7 @@
 # Mistral AI provider
 
 Use your own Mistral AI account for Branespace model inference and text
-embeddings. Source version **0.1.1** is an R&D candidate: it has **not been run
+embeddings. Source version **0.2.0** is an R&D candidate: it has **not been run
 against a live Mistral account**, and no paid request has been made.
 
 This is an independent plugin. It is not made, endorsed or supported by
@@ -187,7 +187,8 @@ and 422 rejected; 401 authentication; 403 access; 404 unavailable; 408 and
 504 timeout; 429 rate or quota limited; other 5xx provider unavailable. Error
 bodies are never read. Malformed responses become `provider_failed`. Nothing
 is retried automatically, and a timed-out request may still have reached
-Mistral.
+Mistral. When the model list read that comes before every inference request
+gets no answer, nothing has been sent, so the failure is provider unavailable.
 
 Each request runs in an owned child process with one absolute deadline
 (300 seconds for inference, 120 for embeddings, 10 for model lists), bounded

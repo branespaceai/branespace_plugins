@@ -3,6 +3,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+from branespace_searxng_http_transport import SearxngHttpResponse
+
 DEFAULT_SETTINGS = {"base_url": "http://127.0.0.1:8888"}
 
 
@@ -100,3 +102,9 @@ class RecordingRegistrationContext:
 
     def declare_agent_tool_provider_options(self, **kwargs) -> None:
         self.options.append(dict(kwargs))
+
+
+def transport_answer(body: bytes, *, end_proven: bool = True) -> SearxngHttpResponse:
+    """What the transport hands the provider: a 2xx body, and how it ended."""
+
+    return SearxngHttpResponse(body=body, end_proven=end_proven)

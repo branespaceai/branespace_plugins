@@ -123,11 +123,11 @@ class WordingTests(unittest.TestCase):
     def test_platform_support_is_stated_plainly(self) -> None:
         for path in (SKILL_MD, SAFETY_MD, README_MD, CATALOG_JSON):
             text = normalized(read_text(path))
-            self.assertIn("runs on macOS and Linux", text, path.name)
-            self.assertRegex(text, r"(this|the) skill works on both", path.name)
+            self.assertIn("runs on macOS, Linux and Windows", text, path.name)
+            self.assertRegex(text, r"(this|the) skill works on macOS and Linux", path.name)
         self.assertIn(
-            "Core's computer resource runs on macOS and Linux, and this skill works on both, "
-            "because its commands read only the user's curl configuration files.",
+            "Core's computer resource runs on macOS, Linux and Windows, and this skill works on "
+            "macOS and Linux, because its commands read only the user's curl configuration files.",
             normalized(read_text(SKILL_MD)),
         )
         # Every file, including AGENTS.md and the tests, whose own patterns are built from

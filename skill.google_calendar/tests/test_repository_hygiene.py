@@ -104,11 +104,15 @@ class WordingTests(unittest.TestCase):
             text = normalized(read_text(path))
             self.assertIn("works only on macOS today", text, path.name)
             self.assertIn("gog run by Branespace cannot read its saved sign-in", text, path.name)
+            self.assertIn(
+                "a conversation may run only Windows PowerShell commands", text, path.name
+            )
         for path in (README_MD, SKILL_MD, SAFETY_MD):
             self.assertIn(
-                "computer resource runs on macOS and Linux", normalized(read_text(path)), path.name
+                "computer resource runs on macOS, Linux and Windows", normalized(read_text(path)),
+                path.name,
             )
-        self.assertIn("Core provides one on macOS and Linux", read_text(CATALOG_JSON))
+        self.assertIn("Core provides one on macOS, Linux and Windows", read_text(CATALOG_JSON))
         # Every file, including AGENTS.md and the tests, whose own patterns are built from
         # fragments.
         for path in _files():

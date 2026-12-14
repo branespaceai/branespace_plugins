@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.device.home_assistant",
   "name": "Home Assistant",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "feature",
   "entrypoints": {
     "python": "ha_runtime.provider:register"

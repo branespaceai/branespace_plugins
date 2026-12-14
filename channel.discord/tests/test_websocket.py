@@ -128,7 +128,8 @@ class WebSocketTests(unittest.TestCase):
             b"GET /?v=10&encoding=json HTTP/1.1\r\nHost: gateway.discord.gg", server.request
         )
         self.assertIn(b"Sec-WebSocket-Version: 13", server.request)
-        self.assertIn(b"User-Agent: DiscordBot (https://branespace.ai, 0.1)", server.request)
+        # The release in the agent follows the manifest (test_provider.ManifestTests).
+        self.assertIn(b"User-Agent: DiscordBot (https://branespace.ai, ", server.request)
         self.assertNotIn(b"compress", server.request)
         self.assertEqual(websocket.receive(timeout=2), '{"op":10}')
         self.assertIsNone(websocket.receive(timeout=0.05))

@@ -62,6 +62,14 @@ ADR-167, plus ADR-159 for function tools. Core is read-only for plugin work.
 10. Not provided: streaming, reasoning effort, Agents or Conversations APIs,
     OCR, audio, documents, image generation and built-in Mistral tools.
 
+## Audit changes
+
+- 2026-12-04: When the model list read (`catalog.model_cards`) that comes before
+  every inference request timed out or could not connect, the failure was the
+  uncertain `timeout` or `transport_failed`, although nothing had been sent. It
+  is now `provider_unavailable`; other failures of that read keep their codes.
+  Embeddings never read the list. `tests/test_runtime.py` checks both cases.
+
 ## Verification
 
 From this folder:

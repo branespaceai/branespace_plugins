@@ -16,7 +16,7 @@ API = "https://api.telegram.org/bot"
 METHODS = frozenset(("getMe", "getUpdates", "getWebhookInfo", "sendMessage"))
 MAX_RESPONSE_BYTES = 4_194_304
 TOKEN = re.compile(r"[0-9]{1,20}:[A-Za-z0-9_-]{20,128}")
-_USER_AGENT = "Branespace-Telegram-Channel/0.2"
+_USER_AGENT = "Branespace-Telegram-Channel/0.3"
 
 
 class TelegramUnavailable(RuntimeError):

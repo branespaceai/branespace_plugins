@@ -1,4 +1,4 @@
-"""The fixed 0.1.0 scope and privacy policy (design section 6).
+"""The fixed scope and privacy policy (design section 6).
 
 Inclusion, the attribute allow list, sanitization, numeric parsing and the
 first-layer token scan. Nothing here performs input or output.

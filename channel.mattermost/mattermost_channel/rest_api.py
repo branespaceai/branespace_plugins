@@ -23,7 +23,7 @@ CALLS = {
     ("POST", "posts"): 201,
 }
 MAX_RESPONSE_BYTES = 4_194_304
-_USER_AGENT = "Branespace-Mattermost-Channel/0.1"
+_USER_AGENT = "Branespace-Mattermost-Channel/0.2"
 
 
 class MattermostUnavailable(RuntimeError):

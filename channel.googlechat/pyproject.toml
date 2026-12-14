@@ -1,6 +1,6 @@
 [project]
 name = "branespace-channel-googlechat"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace Google Chat channel integration candidate"
 requires-python = ">=3.14"
 dependencies = []

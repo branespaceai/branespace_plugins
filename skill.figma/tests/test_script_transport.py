@@ -120,7 +120,7 @@ class RequestShapeTests(ScriptTestCase):
             request["headers"],
             {
                 "Accept": "application/json",
-                "User-agent": "BranespaceFigmaSkill/0.1.0",
+                "User-agent": "BranespaceFigmaSkill/0.2.0",
                 "X-figma-token": FAKE_TOKEN,
             },
         )

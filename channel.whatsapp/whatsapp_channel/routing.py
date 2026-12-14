@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 COMMAND_PREFIX = "!brane"
 REPLY_PREFIX = "[Branespace]"
 MAX_TEXT_BYTES = 16_384
+MAX_AGE_SECONDS = 100  # Inside Core's 120-second window, which it rechecks slightly later.
 _JID = re.compile(
     r"([1-9][0-9]{4,19})(?:_[0-9]{1,5})?(?::[0-9]{1,5})?@(s\.whatsapp\.net|c\.us|lid)"
 )
@@ -94,7 +95,7 @@ def admit_text(message: object, *, route: Route, live_at: datetime, now: datetim
     # WhatsApp timestamps have whole-second resolution. A message stamped within the
     # second the session went live is dropped: Core's receiver started earlier still
     # and must never see evidence older than its own start.
-    if created < live_at or not -30 <= (now - created).total_seconds() <= 120:
+    if created < live_at or not -30 <= (now - created).total_seconds() <= MAX_AGE_SECONDS:
         raise InvalidEvidence("message_not_fresh")
     text = message["text"]
     if type(text) is not str or "\0" in text:

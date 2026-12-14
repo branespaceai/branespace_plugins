@@ -51,13 +51,14 @@ AGAIN = (
     "one only if the user then still asks for it."
 )
 HISTORY = (
-    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and "
-    "the next turn fails when the newest turn alone is longer"
+    "When a conversation outgrows the model's context budget, Branespace replaces earlier turns "
+    "with a summary, which may not keep exact values"
 )
 RESTATE = (
     "These include CURL, CONFIG and any Workspace ID from the setup message: restate them "
     "verbatim, in one short line, in every reply that shows a review or reports a command's "
-    "result, so that later turns still have them when the setup message is no longer passed on."
+    "result, so that later turns still have them when the setup message survives only in a "
+    "summary."
 )
 CURL_FOLDERS = (
     "`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, "
@@ -75,8 +76,9 @@ SENTINELS = {
         "comments in one reply and offer the rest, and restate in each reply the facts that a "
         "later turn will need.",
         RESTATE,
-        "If neither the setup message nor such a line of yours is visible, ask the user to send "
-        "the setup message again and run nothing until they do.",
+        "A summary is not such a message or line: if neither the setup message nor such a line "
+        "of yours is visible, ask the user to send the setup message again and run nothing "
+        "until they do.",
         "or as an earlier message of yours restated them (item 4)",
         "so a curl installed elsewhere, such as Homebrew's, is not found by name, and the "
         "approval dialog must show the exact program",
@@ -117,8 +119,10 @@ SENTINELS = {
         "only limits.",
         "curl can read and send any file on this computer and can send the user's token to any "
         "host",
-        "Core's computer resource runs on macOS and Linux, and this skill works on both, because "
-        "commands read only the user's curl configuration file.",
+        "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no computer, "
+        "tell the user this skill cannot run here and stop.",
+        "Core's computer resource runs on macOS, Linux and Windows, and this skill works on macOS "
+        "and Linux, because commands read only the user's curl configuration file.",
         "Never read, print, copy or change that file, never ask for the token, and never put a "
         "token anywhere else",
         "Never guess them and never run a shell to look for them.",
@@ -305,8 +309,8 @@ SENTINELS = {
         "interrupted or failed, is such a write: Branespace keeps no reply of such a turn.",
         "State in your reply at once, and again in each later reply until the check is "
         "complete, the write's date, the date (UTC) on which it was sent, the List's or task's "
-        "name and ID, its marker and any task `id` in its reply: Branespace keeps only the "
-        "newest turns, so these statements are what a later check works from.",
+        "name and ID, its marker and any task `id` in its reply: a later turn may see older "
+        "turns only as a summary, so these statements are what a later check works from.",
         "If you do not know the date, ask the user for it: you are not given today's date.",
         "So is an agreed write whose result no later reply reports, such as after a turn that "
         "was interrupted or failed.",
@@ -396,9 +400,9 @@ SENTINELS = {
     SAFETY_MD: (
         "and so is an agreed write whose result no reply reports, because Branespace keeps no "
         "reply of an interrupted or failed turn",
-        "It runs that check first when the user asks for the write again, and until the check is "
-        "complete each reply restates the write's date, its target, its marker and any task ID "
-        "from ClickUp's reply, because Branespace passes on only the newest turns.",
+        "It runs that check first when the user asks for the write again, and until the check "
+        "is complete each reply restates the write's date, its target, its marker and any task "
+        "ID from ClickUp's reply, because a later turn may see older turns only as a summary.",
         "Branespace does not give the Agent today's date, so the Agent asks the user for the "
         "write's date when it does not know it.",
         "so the Agent shows the name and the text as plain text in fenced blocks",
@@ -409,7 +413,9 @@ SENTINELS = {
         "`/.config/brane-clickup/clickup.curl`",
         "has no `\"` inside the name or the texts, so that each ends at the first `\"` after its "
         "key",
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows, and this skill works on macOS and Linux",
+        "On Windows a conversation may run only Windows PowerShell commands, each approved on its "
+        "own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run there.",
         "These are the only limits ClickUp enforces.",
         "The token can do everything the user can do, not only what this skill does",
         "it could delete tasks, Lists and Spaces, change permissions or invite people",

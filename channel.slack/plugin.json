@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.channel.slack",
   "name": "Slack",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "channel",
   "entrypoints": {
     "python": "slack_channel.provider:register"

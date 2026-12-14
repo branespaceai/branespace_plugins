@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -21,10 +22,11 @@ from branespace.plugin_api.contracts.channels.text_v1 import (
 )
 from branespace.plugin_api.runtime.provider_failure_v1 import CapabilityProviderFailure
 
-from slack_channel import provider, web_api
+from slack_channel import provider, socket_mode, web_api
 from slack_channel.native_setup import SETTINGS_JSON
 from slack_channel.web_api import SlackUnavailable
 from tests.doubles import (
+    APP,
     BOT_USER,
     CHAT,
     SETTINGS,
@@ -168,6 +170,75 @@ class ProviderTests(unittest.TestCase):
         result, _, _, connect = self.receive(["LOSS"])
         self.assertIs(type(result), CapabilityProviderFailure)
         self.assertEqual(connect.call_count, 1)
+
+    def test_second_listener_for_the_same_app_opens_no_connection(self):
+        # Slack hands each envelope to one open connection, and each is acknowledged at
+        # once, so a second listener would take and drop the first route's messages.
+        self.slack()
+        with socket_mode.claim(APP), patch.object(provider.websocket, "connect") as connect:
+            result = provider.receive_text(request({"schema_version": 1, "route": route()}),
+                                           Context(receiver=Receiver(stop_after=1)))
+        self.assertIs(type(result), CapabilityProviderFailure)
+        connect.assert_not_called()
+        fresh = f"{int(time.time()) + 2}.000100"
+        result, receiver, socket, _ = self.receive([envelope("events_api", dm_event(fresh))])
+        self.assertEqual(result, {"schema_version": 1, "state": "stopped"})
+        self.assertEqual(len(receiver.offered), 1)
+        self.assertTrue(socket.closed)
+
+    def test_a_start_that_gives_up_keeps_the_app_until_its_late_socket_closes(self):
+        # Listening can give up while the start thread still connects. The socket it opens
+        # late is closed before another listener in this process can claim the app.
+        self.slack()
+        gate, late = threading.Event(), FakeSocket()
+        self.addCleanup(gate.set)
+
+        def slow_url(app_token):
+            gate.wait(10)
+            return "wss://wss-primary.slack.com/link/?ticket=late"
+
+        with (
+            patch.object(provider, "_START_SECONDS", 0.3),
+            patch.object(provider, "_socket_url", slow_url),
+            patch.object(provider.websocket, "connect", return_value=late) as connect,
+        ):
+            result = provider.receive_text(request({"schema_version": 1, "route": route()}),
+                                           Context(receiver=Receiver(stop_after=1)))
+            self.assertIs(type(result), CapabilityProviderFailure)
+            self.assertTrue(socket_mode.claimed(APP))
+            with self.assertRaises(socket_mode.SocketModeUnavailable), socket_mode.claim(APP):
+                pass
+            gate.set()
+            deadline = time.monotonic() + 5
+            while socket_mode.claimed(APP) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertFalse(socket_mode.claimed(APP))
+            self.assertTrue(late.closed)
+            self.assertEqual(connect.call_count, 1)
+
+    def test_a_start_thread_that_cannot_start_leaves_the_app_free(self):
+        self.slack()
+        with (
+            patch.object(provider.threading, "Thread", side_effect=RuntimeError("no thread")),
+            patch.object(provider.websocket, "connect") as connect,
+        ):
+            result = provider.receive_text(request({"schema_version": 1, "route": route()}),
+                                           Context(receiver=Receiver(stop_after=1)))
+        self.assertIs(type(result), CapabilityProviderFailure)
+        connect.assert_not_called()
+        self.assertFalse(socket_mode.claimed(APP))
+
+    def test_choosing_a_conversation_is_refused_while_this_app_listens_here(self):
+        # A route paired now could not listen alongside the app's current listener.
+        payload = {"schema_version": 1, "settings_json": SETTINGS_JSON, "direction": "incoming"}
+        api = self.slack()
+        with socket_mode.claim(APP):
+            result = provider.inspect_destinations(request(payload), Context())
+        self.assertIs(type(result), CapabilityProviderFailure)
+        self.assertEqual(api.methods(), ["auth.test", "bots.info"])
+        with socket_mode.claim("A0OTHERAPP"):
+            result = provider.inspect_destinations(request(payload), Context())
+        self.assertEqual([item["chat_id"] for item in result["destinations"]], [CHAT])
 
     def send(self, text="[Branespace] <!channel> & done", **responses):
         api = self.slack(**responses)

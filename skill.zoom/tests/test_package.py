@@ -32,6 +32,7 @@ from tests.support import (
     SKILL_FILES,
     SKILL_MD,
     SKILL_NAME,
+    STALE_PLATFORM_PHRASES,
     load_manifest,
     normalized,
     read_text,
@@ -120,7 +121,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_and_skill_only_shape(self) -> None:
         identity = {key: self.manifest[key] for key in ("id", "name", "version", "type")}
         self.assertEqual(
-            identity, {"id": PLUGIN_ID, "name": DISPLAY_NAME, "version": "0.1.0", "type": "skill"}
+            identity, {"id": PLUGIN_ID, "name": DISPLAY_NAME, "version": "0.2.0", "type": "skill"}
         )
         self.assertTrue(is_skill_only_manifest(self.manifest))
         self.assertEqual((self.manifest["entrypoints"], self.manifest["settings_schema"]), ({}, {}))
@@ -193,7 +194,6 @@ class CatalogTests(unittest.TestCase):
         self.assertLessEqual(len(CATALOG_JSON.read_bytes()), 8192)
         self.assertLessEqual(len(self.raw["summary"].encode()), 512)
         self.assertLessEqual(len(self.description.encode()), 4096)
-        self.assertIn("works with Zoom (R&D)", self.raw["summary"])
 
     def test_the_sidecar_states_scope_custody_egress_terms_and_platform(self) -> None:
         for phrase in (
@@ -223,19 +223,17 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn("keyring", self.description)
 
     def test_release_status_is_one_sentence_in_one_place(self) -> None:
-        for text in (self.description, read_text(README_MD)):
-            text = normalized(text)
-            self.assertEqual(text.count(RELEASE_STATUS), 1)
-            self.assertEqual(text.count("Release status"), 1)
-            self.assertEqual(text.count("Registry"), RELEASE_STATUS.count("Registry"))
-        terms = self.description.index("Zoom's API terms")
-        self.assertLess(terms, self.description.index("Release status"))
-        self.assertLess(
-            self.description.index("Release status"), self.description.index(D4_STATEMENTS[-1])
-        )
+        # Since the owner's catalog rewrite of 2026-11-30 the README's install sentence is the
+        # one place that names the Registry; the catalog names it nowhere.
+        readme = normalized(read_text(README_MD))
+        self.assertEqual(readme.count(RELEASE_STATUS), 1)
+        self.assertEqual(readme.count("Registry"), RELEASE_STATUS.count("Registry"))
+        for text in (self.description, readme):
+            self.assertNotIn("Release status", text)
+        self.assertNotIn("Registry", self.description)
+        self.assertNotIn("Registry", self.raw["summary"], "the summary names no Registry")
         for path in (SKILL_MD, COMMANDS_MD, SAFETY_MD, SETUP_MD, AGENTS_MD):
             self.assertNotIn(RELEASE_STATUS, normalized(read_text(path)), path.name)
-        self.assertNotIn("Registry", self.raw["summary"], "the summary names no Registry")
 
     def test_the_readme_carries_every_owner_statement(self) -> None:
         text = normalized(read_text(README_MD))
@@ -400,7 +398,7 @@ class HygieneTests(unittest.TestCase):
         for text in (
             "on macOS",
             "this computer",
-            "Core's computer resource runs on macOS and Linux",
+            "Core's computer resource runs on macOS, Linux and Windows",
         ):
             self.assertNotRegex(text, _DEVICE_WORDING)
         self.assertRegex("Core's computer resource is " + _OS + "-only today.", _SINGLE_PLATFORM)
@@ -411,6 +409,8 @@ class HygieneTests(unittest.TestCase):
             text = normalized(read_text(path)).replace("`", "")
             for phrase in PLATFORM_PHRASES:
                 self.assertIn(phrase.replace("`", ""), text, path.name)
+            for phrase in STALE_PLATFORM_PHRASES:
+                self.assertNotIn(phrase, text, path.name)
 
 
 if __name__ == "__main__":

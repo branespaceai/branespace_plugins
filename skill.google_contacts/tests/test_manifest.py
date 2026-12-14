@@ -46,7 +46,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
-        self.assertEqual(self.manifest["version"], "0.1.2")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_manifest_is_skill_only_and_declares_no_authority(self) -> None:
@@ -105,7 +105,6 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
         description = raw["description"]
         for phrase in (
             "never to create, change or delete contacts",
@@ -116,9 +115,12 @@ class CatalogTests(unittest.TestCase):
             "other people's personal data",
             "selected model provider",
             "sign in once for all of them",
-            "Core provides one on macOS and Linux, but on Linux gog run by Branespace cannot read"
-            " its saved sign-in, so the skill works only on macOS today.",
-            "not yet run against a live Google account",
+            "Core provides one on macOS, Linux and Windows",
+            "on Windows a conversation may run only Windows PowerShell commands, each approved on"
+            " its own, not the /usr/bin/env commands this skill uses",
+            "on Linux gog run by Branespace cannot read its saved sign-in",
+            "so the skill works only on macOS today.",
+            "Not yet run against a live Google account",
         ):
             self.assertIn(phrase, description)
 

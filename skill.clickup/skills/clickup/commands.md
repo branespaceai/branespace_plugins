@@ -435,11 +435,11 @@ interrupted or failed, is such a write: Branespace keeps no reply of such a
 turn. State in your reply at once, and again in each later reply until the
 check is complete, the write's date, the date (UTC) on which it was sent, the
 List's or task's name and ID, its marker and any task `id` in its reply:
-Branespace keeps only the newest turns, so these statements are what a later
-check works from. If you do not know the date, ask the user for it: you are
-not given today's date. Every later check of that write, in a later turn or
-before a repeat (SKILL.md, Writes, step 6), uses that date, that marker and
-that `id`, never today's date.
+a later turn may see older turns only as a summary, so these statements are
+what a later check works from. If you do not know the date, ask the user for
+it: you are not given today's date. Every later check of that write, in a
+later turn or before a repeat (SKILL.md, Writes, step 6), uses that date,
+that marker and that `id`, never today's date.
 
 - A comment: read the task's comments with section 14, the newest page and
   then older pages, at most 4 pages in all, until a page holds a match or has

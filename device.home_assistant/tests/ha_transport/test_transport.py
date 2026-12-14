@@ -113,7 +113,7 @@ class PlainHttpTests(FakeServerTestCase):
         headers = self.fake.requests[-1]["headers"]
         self.assertEqual(headers["host"], f"homeassistant.local:{self.fake.port}")
         self.assertEqual(headers["authorization"], "Bearer " + TOKEN)
-        self.assertEqual(headers["user-agent"], "branespace-device-home-assistant/0.1.0")
+        self.assertEqual(headers["user-agent"], "branespace-device-home-assistant/0.2.0")
         self.assertNotIn("cookie", headers)
 
     def test_public_metadata_and_mixed_answers_are_refused_before_connecting(self) -> None:

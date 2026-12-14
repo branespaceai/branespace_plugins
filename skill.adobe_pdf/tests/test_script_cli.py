@@ -149,7 +149,7 @@ class GrammarTests(ScriptTestCase):
         ):
             code, lines = self.run_script(argv)
             self.assertEqual(code, expected)
-            self.assertEqual(lines[0], {"event": "script", "version": "0.1.0", "sha256": digest})
+            self.assertEqual(lines[0], {"event": "script", "version": "0.2.0", "sha256": digest})
             self.assertEqual(lines[-1]["command"], None if argv == ["bogus"] else argv[0])
             self.assertIs(lines[-1]["ok"], code == 0)
 

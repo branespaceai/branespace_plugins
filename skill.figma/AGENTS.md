@@ -23,6 +23,11 @@
   comes only from this Run's skill read, never from an earlier message. The
   skill never changes anything in Figma, so the sibling reviews' rules for
   reviewed writes do not apply.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept.
 - 2026-10-16: the owner had the curl skills' refusal of folders that other
   accounts or removable disks can fill ported to PYTHON, in R&D, keeping the
   version at 0.1.0: PYTHON is never under `/tmp`, `/private`, `/var`, `/dev`,
@@ -68,11 +73,14 @@
   script keeps no other state.
 - **Output.** One JSON object per command, ASCII-escaped, under 65,536 bytes,
   with a fixed message per error code, and nothing on stderr.
-- **Release status.** Owner decision of 2026-10-01: the skill is an R&D
-  candidate intended for the Branespace Registry. `README.md` and
-  `catalog.json` each carry the one release-status sentence that
-  `tests/support.py` pins, and name the Registry nowhere else; change all
-  three together when the status changes.
+- **Release status.** Owner decision of 2026-10-01 made the skill an R&D
+  candidate intended for the Branespace Registry, and it is now in Core's
+  0.1.0 Registry lock
+  (`docs/release/locks/0.1.0/official-plugin-archives.json`, line 1:
+  `ai.branespace.skill.figma` 0.1.0). Since the owner's catalog rewrite of
+  2026-11-30, `catalog.json` carries no release status and names no
+  Registry, and `README.md`'s one install sentence, which `tests/support.py`
+  pins, is the only place that names it. Change them together.
 - **Never widen without an owner decision.** Comment or reply publishing,
   any other Figma write, other endpoints (image fills, plugin data,
   variables, teams, projects, webhooks), other render formats or artifacts,
@@ -96,9 +104,11 @@
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
   Name an operating system only for something specific to it, and state
-  plainly that Core's computer resource runs on macOS and Linux, that on
-  Linux this skill has so far run only its `check` command, in a test
-  container, and that Windows has none.
+  plainly that Core's computer resource runs on macOS, Linux and Windows, that
+  on Linux this skill has so far run only its `check` command, in a test
+  container, and that on Windows a conversation may run only Windows
+  PowerShell commands, each approved on its own, so the skill cannot run
+  there.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file, and the script stays within 900 lines and 64 KiB. No
   directory below the plugin root mixes files and folders, so the script and

@@ -21,6 +21,34 @@ _CONFIG = "/Users/alice/.config/brane-firecrawl/firecrawl.curl"
 _HEAD = ("/usr/bin/curl", *PREFIX[1:-1], _CONFIG)
 _JOB = "3f0b6c1e-5a7d-4e8f-9a0b-1c2d3e4f5a6b"
 _SITE = "https://www.example.com/"
+# Firecrawl answers LinkedIn profile and company pages through third-party data providers for
+# 5 to 40 credits a page (4 more with JSON), also on country and mobile subdomains; every
+# linkedin.com host and path is refused, in any letter case and with a standard port.
+_LINKEDIN = (
+    "https://www.linkedin.com/in/jane-doe",
+    "https://www.linkedin.com/company/acme-corp/",
+    "https://linkedin.com/in/jane-doe",
+    "http://linkedin.com/company/acme-corp",
+    "https://uk.linkedin.com/in/jane-doe",
+    "https://m.linkedin.com/company/acme-corp",
+    "https://WWW.LinkedIn.COM/in/jane-doe",
+    "https://www.linkedin.com:443/in/jane-doe",
+    "http://www.linkedin.com:80/company/acme-corp",
+    # Pages that are not a profile or company page, refused as a margin.
+    "https://www.linkedin.com/in/jane-doe/details/experience",
+    "https://www.linkedin.com/jobs/view/123",
+    "https://linkedin.com/",
+    "https://business.linkedin.com/talent-solutions",
+)
+# Hosts that only look like LinkedIn, and LinkedIn named outside the host, stay allowed.
+# lnkd.in short links stay allowed too, as t.co does for X (AGENTS.md, LinkedIn targets).
+_LINKEDIN_NEAR_MISSES = (
+    "https://notlinkedin.com/",
+    "https://linkedin.com.example.org/in/jane-doe",
+    "https://linkedin.example.com/",
+    "https://www.example.com/linkedin.com/in/jane-doe",
+    "https://lnkd.in/abc123",
+)
 
 
 def _request(*tail: str) -> tuple[str, ...]:
@@ -197,6 +225,7 @@ class AcceptedTests(unittest.TestCase):
             "https://box.com/files",
             "https://xx.com/",
             "https://twitter.example.com/",
+            *_LINKEDIN_NEAR_MISSES,
             # Names made only of hex letters: only a numeric last label makes a host numeric.
             "https://cafe.de/",
             "https://face.cafe/",
@@ -774,6 +803,11 @@ class TargetUrlTests(unittest.TestCase):
             "https://x.com/tos",
             "https://help.x.com/en",
             "https://developer.twitter.com/en/docs",
+            *_LINKEDIN,
+            # Other rules refuse these LinkedIn forms first.
+            "https://www.linkedin.com./in/jane-doe",
+            "https://jane@www.linkedin.com/in/jane-doe",
+            "https://www.linkedin.com:8443/in/jane-doe",
             "https://exa_mple.com/",
             "https://-example.com/",
             "https://example.com/?token=x",
@@ -817,6 +851,32 @@ class TargetUrlTests(unittest.TestCase):
             ):
                 with self.assertRaises(AssertionError, msg=(route, url)):
                     classify(_post(route, body))
+
+    def test_linkedin_targets_are_refused_in_every_body(self) -> None:
+        # Firecrawl answers these through third-party data providers for 5 to 40 credits a page,
+        # not the 1-credit scrape the skill states, so the LinkedIn rule itself refuses each one.
+        for url in _LINKEDIN:
+            for route, body in (
+                ("map", _body("MAP_BODY", url=url)),
+                ("scrape", _body("SCRAPE_BODY", url=url)),
+                ("scrape", _body("EXTRACT_BODY", url=url)),
+                ("crawl", _body("CRAWL_BODY", url=url)),
+                ("batch/scrape", _body("BATCH_BODY", urls=[_SITE, url])),
+                ("batch/scrape", _body("BATCH_BODY", urls=[url, _SITE])),
+            ):
+                with self.assertRaisesRegex(AssertionError, "not on LinkedIn", msg=(route, url)):
+                    classify(_post(route, body))
+
+    def test_linkedin_near_misses_stay_allowed_in_every_body(self) -> None:
+        for url in _LINKEDIN_NEAR_MISSES:
+            for route, body, form in (
+                ("map", _body("MAP_BODY", url=url), "map"),
+                ("scrape", _body("SCRAPE_BODY", url=url), "scrape"),
+                ("scrape", _body("EXTRACT_BODY", url=url), "extract"),
+                ("crawl", _body("CRAWL_BODY", url=url), "start crawl"),
+                ("batch/scrape", _body("BATCH_BODY", urls=[_SITE, url]), "start batch"),
+            ):
+                self.assertEqual(classify(_post(route, body)), form, (route, url))
 
     def test_every_body_with_a_target_checks_it(self) -> None:
         private = "https://192.168.1.1/"

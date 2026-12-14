@@ -354,8 +354,8 @@ a turn that was interrupted or failed, is such an insert: Branespace keeps
 no reply of such a turn. State in your reply at once, and again in each
 later reply until the check is complete, the target page's title and ID,
 for a child page the agreed title, the bot's ID, the marker and any
-committed ID of a 503 reply: Branespace keeps only the newest turns, so
-these statements are what a later check works from.
+committed ID of a 503 reply: a later turn may see older turns only as a
+summary, so these statements are what a later check works from.
 
 - If the reply was HTTP 503 and its `additional_data` names
   `committed_child_ids` (a note) or `committed_resource_id` (a child page),

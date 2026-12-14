@@ -136,11 +136,12 @@ immediately.
 ## Platform limits
 
 The script is portable Python, but it runs only where Branespace provides a
-computer resource that admits `/usr/bin/env`. Core's computer resource runs
-on macOS and Linux, and Windows has none; on Linux this skill has so far run
-only its `check` command, in a test container, and has not contacted Figma
-there. Core's Linux computer resource itself starts only on the one Linux
-runtime it was tested on, a container. Channel routes admit only a shell, so
-the skill does not run there.
-Figma for Government is not supported: the script talks only to
-`api.figma.com`.
+computer resource that admits `/usr/bin/env`. Core's computer resource runs on
+macOS, Linux and Windows, but on Windows a conversation may run only Windows
+PowerShell commands, each approved on its own, not the `/usr/bin/env` commands
+this skill uses, so the skill cannot run there. On Linux this skill has so far
+run only its `check` command, in a test container, and has not contacted Figma
+there. Core's Linux computer resource itself starts
+only where Branespace runs on a Python build it has verified. Channel routes
+admit only a shell, so the skill does not run there. Figma for Government is
+not supported: the script talks only to `api.figma.com`.

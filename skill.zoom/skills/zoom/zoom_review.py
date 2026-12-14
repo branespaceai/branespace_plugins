@@ -1,4 +1,4 @@
-"""Write preparation, receipts and reconcile of the Branespace zoom skill, 0.1.0. Stdlib only.
+"""Write preparation, receipts and reconcile of the Branespace zoom skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B zoom_review.py COMMAND --name=value ... (commands.md). It uses
 the read app only and changes nothing in Zoom. review-create and review-update print the exact
@@ -13,7 +13,7 @@ import os
 import sys
 import unicodedata
 
-NAME, VERSION = "zoom_review.py", "0.1.0"
+NAME, VERSION = "zoom_review.py", "0.2.0"
 WORDS = ("review-create", "review-update", "receipts", "reconcile")
 TURN_WORDS, FIELDS = ("review-create", "review-update"), ("topic", "agenda", "start", "duration")
 REVIEW_SECONDS, DAILY_CAP, MAX_RECEIPTS, RECONCILE_SLACK = 900, 20, 50, 120

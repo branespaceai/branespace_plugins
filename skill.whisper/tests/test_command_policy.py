@@ -18,6 +18,7 @@ from tests.support import (
     CONVERT_BEFORE_INPUT,
     DOCUMENTS,
     DURATIONS,
+    FORMAT_WHITELIST,
     FORMATS,
     FORMS,
     INSTALL_LINES,
@@ -80,9 +81,12 @@ _CHECKLIST = (
     "`--output-file` with the new file's path without its extension",
     "`--file` with the recording or the converted wav, in this order, each value as a separate "
     "argument",
-    "`-nostdin -hide_banner -loglevel error -n -protocol_whitelist file -t 600 -i`",
+    "`-nostdin -hide_banner -loglevel error -n -protocol_whitelist file -format_whitelist "
+    f"{FORMAT_WHITELIST} -t 600 -i`",
     "`-vn -ac 1 -ar 16000 -c:a pcm_s16le`",
     "whose name ends in `.16k.wav`",
+    # A format inserted mid-list is easy to miss (review of 2026-12-05).
+    "names none of `concat`, `hls`, `dash`, `image2` or `imf`",
     "every path is absolute",
     "none is under `/tmp`, `/volumes` or another folder that other accounts or removable disks "
     "can fill",
@@ -145,7 +149,7 @@ _FORBIDDEN = (
     "`-` for standard input, a second `--file` or file name, and a second format option",
     "`-y`, which overwrites without asking",
     *(f"`{name}`" for name in ("-map", "-filter", "-af", "-vf", "-filter_complex", "-report")),
-    "another `-protocol_whitelist`",
+    "another `-protocol_whitelist` or `-format_whitelist`",
     *(f"`{name}`" for name in ("http:", "https:", "concat:", "pipe:", "file:")),
     "`/bin/ls` with any option but `-ld`",
     "`NAME=value` environment assignments, `--name=value`",
@@ -309,6 +313,8 @@ class SkillShapeTests(unittest.TestCase):
         passed = (
             "`--model` `--language` `--translate` `--duration` `--output-srt` `--file`",
             "`-nostdin -hide_banner -loglevel error -n -protocol_whitelist file -t 600 -i`",
+            "`-nostdin -hide_banner -loglevel error -n -protocol_whitelist file -format_whitelist "
+            f"{FORMAT_WHITELIST} -t 600 -i`",
             "`/bin/ls -ld` and `--output-file -`",
             "whisper-cli prints the transcript",
             "a 16-bit, read-only, command-line tool",
@@ -589,7 +595,7 @@ class UserTerminalCommandTests(unittest.TestCase):
                 "each command the Agent runs stops after 120 seconds and transcribes up to 10 "
                 "minutes",
                 "These print the absolute paths of whisper-cli, ffmpeg and the model file.",
-                "Windows has no Branespace computer resource",
+                "on Windows a conversation may run only Windows PowerShell commands",
                 "`brew upgrade whisper.cpp`",
                 "`brew uninstall whisper.cpp`",
             ):

@@ -45,7 +45,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Superhuman Mail (mcporter)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_project_version_matches_the_manifest(self) -> None:
@@ -110,12 +110,12 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
-        self.assertIn("it never sends", raw["summary"])
+        self.assertIn("It never sends", raw["description"])
         for text in (raw["summary"], raw["description"]):
             self.assertEqual(hidden_characters(text), [])
-            for phrase in ("Superhuman", "mcporter"):
-                self.assertIn(phrase, text)
+        self.assertIn("Superhuman", raw["description"])
+        for phrase in ("Superhuman", "mcporter"):
+            self.assertIn(phrase, raw["description"])
         description = raw["description"]
         for phrase in (
             "Only after you agree to the exact recipients or thread, subject and text",
@@ -131,9 +131,10 @@ class CatalogTests(unittest.TestCase):
             "approval of every command",
             "treats all of it as untrusted data",
             "selected model provider",
-            "runs on macOS and Linux",
+            "runs on macOS, Linux and Windows",
+            "on Windows a conversation may run only Windows PowerShell commands",
             "supported only on macOS today",
-            "not yet run against a live Superhuman account",
+            "Not yet run against a live Superhuman account",
             "every tool argument name is unconfirmed until your first live check",
         ):
             self.assertIn(phrase, description)

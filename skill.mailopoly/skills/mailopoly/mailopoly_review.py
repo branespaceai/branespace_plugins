@@ -1,4 +1,4 @@
-"""Draft reviews, receipts and reconcile of the Branespace mailopoly skill, 0.1.0. Stdlib only.
+"""Draft reviews, receipts and reconcile of the Branespace mailopoly skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B mailopoly_review.py COMMAND --name=value ... (commands.md).
 review lists the catalog in its own session, checks one draft against the tool the user activated
@@ -14,7 +14,7 @@ import json
 import os
 import sys
 
-NAME, VERSION = "mailopoly_review.py", "0.1.0"
+NAME, VERSION = "mailopoly_review.py", "0.2.0"
 WORDS, TURN_WORDS = ("review", "receipts", "reconcile"), ("review",)
 REVIEW_SECONDS, DAILY_CAP, MAX_RECEIPTS, MAX_NOTES = 900, 20, 50, 20
 

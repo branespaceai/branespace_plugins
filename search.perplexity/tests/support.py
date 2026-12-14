@@ -3,6 +3,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+from branespace_perplexity_http_transport import PerplexityHttpResponse
+
 NON_SECRET_TEST_KEY = "test-key-do-not-log"
 SYNTHETIC_REQUEST_ID = "00000000-0000-4000-8000-000000000000"
 
@@ -78,3 +80,9 @@ class RecordingRegistrationContext:
 
     def declare_agent_tool_provider_options(self, **kwargs) -> None:
         self.options.append(dict(kwargs))
+
+
+def transport_answer(body: bytes, *, end_proven: bool = True) -> PerplexityHttpResponse:
+    """What the transport hands the provider: a 2xx body, and how it ended."""
+
+    return PerplexityHttpResponse(body=body, end_proven=end_proven)

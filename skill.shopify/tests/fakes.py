@@ -346,7 +346,7 @@ def _no_network(*arguments, **keywords):
 def digests():
     return {
         "event": "script",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "sha256": hashlib.sha256(SCRIPT.read_bytes()).hexdigest(),
         "model_sha256": hashlib.sha256(MODEL.read_bytes()).hexdigest(),
     }

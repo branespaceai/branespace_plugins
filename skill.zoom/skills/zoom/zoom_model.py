@@ -20,7 +20,7 @@ import unicodedata
 import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 
-VERSION, EPOCH, FIRST_DATE = "0.1.0", datetime(1970, 1, 1), date(2011, 1, 1)
+VERSION, EPOCH, FIRST_DATE = "0.2.0", datetime(1970, 1, 1), date(2011, 1, 1)
 PAGE_SIZE, MAX_PAGE, MAX_SESSIONS, MAX_FILES, MAX_OCCURRENCES = 30, 5, 300, 200, 50
 MAX_TOPIC, MAX_AGENDA, MAX_PREVIEW, MAX_ZONE, MAX_KIND, MAX_TIME = 2000, 6000, 300, 64, 64, 40
 MAX_NAME, MAX_STATUS, MAX_ZOOM_TOKEN, MAX_SIZE = 256, 20, 4096, 2**53 - 1

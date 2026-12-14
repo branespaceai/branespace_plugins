@@ -280,10 +280,11 @@ reply of such a turn. State in your reply at once, and again in each later
 reply until the check is complete, the account, whether it is a new draft or a
 reply, the recipients and subject of a new draft or the thread's ID and
 subject of a reply, and the opening of the body, its first 200 characters or
-all of it when shorter, in a fenced `text` block as in the review: Branespace
-keeps only the newest turns, so these statements are what a later check works
-from. Once no earlier message shows the agreed body, step 3 compares that
-opening instead of the whole body: say so when you report what you found.
+all of it when shorter, in a fenced `text` block as in the review: a later
+turn may see older turns only as a summary, so these statements are what a
+later check works from. Once no earlier message shows the agreed body, step 3
+compares that opening instead of the whole body: say so when you report what
+you found.
 
 1. Run section 5.
 2. A candidate is a draft in the agreed thread (a reply), or with the

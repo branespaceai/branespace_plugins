@@ -14,8 +14,10 @@ detail.
   its README describes; the plugin's README has the commands, with the
   version pinned. whisper-cli is then `build/bin/whisper-cli` in the
   `whisper.cpp` folder.
-- Windows has no Branespace computer resource, so the skill cannot run
-  there.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there.
 
 ```sh
 brew install whisper.cpp

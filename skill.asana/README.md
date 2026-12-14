@@ -24,7 +24,7 @@ or runs the script; only a computer command you approve does.
 
 Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins), or use a local source folder for development.
 
-Status: R&D candidate 0.1.0, written against Asana's public API
+Status: R&D candidate 0.2.0, written against Asana's public API
 documentation as of October 2026 and the Asana kick-start 0.1.0 it ports. It
 has not been run against a live Asana account; see
 [Limitations](#limitations-and-unverified-items). This skill is not made or
@@ -147,15 +147,15 @@ ties a task's `memberships` field, which every command that reads a task
 requests, to `project_sections:read`, a scope Asana does not offer, so
 `tasks`, `task`, `subtasks`, `stories`, `attachments` and `attachment-text`
 may fail too. Third, whether Asana rotates the refresh token on refresh, which
-0.1.0 cannot keep. If the console refuses the redirect, or one of those
+the skill cannot keep. If the console refuses the redirect, or one of those
 commands fails with exit code 4, `forbidden`, for an object your account can
 open in Asana, use the personal access token of step 3b instead. If a command
 stops with `refresh_rotated`, the saved sign-in no longer works: deauthorize
 the app in Asana (My Settings > Apps), delete the file with
 `rm ~/.config/branespace-asana/token.json`, and sign in again. If the next
 command stops the same way, Asana rotates the refresh token on every refresh,
-which 0.1.0 cannot keep: deauthorize the app again and save a personal access
-token (step 3b), whose line replaces `token.json`.
+which the skill cannot keep: deauthorize the app again and save a personal
+access token (step 3b), whose line replaces `token.json`.
 
 ### 3b. Save the credential: a personal access token (fallback)
 
@@ -290,9 +290,12 @@ inventory.
 ## Approving each command
 
 Every command is a separate computer operation. The Web Shell asks "Allow
-this computer operation?" and shows the exact executable, every argument and
-the folder; each approval applies to that one command only, and the dialog
-shows no risk label. Before approving, check that:
+this computer operation?", shows the exact executable, every argument and
+the folder, and offers "Approve once", "Allow for this request" and "Deny";
+it shows no risk label. "Approve once" applies to that one command only.
+"Allow for this request" lets the identical command, with the same arguments
+in the same folder, run again without asking until the current prompt
+finishes; a new prompt asks again. Before approving, check that:
 
 - the executable is `/usr/bin/env`, and the next arguments are exactly
   `/usr/bin/python3`, `-I`, `-S` and `-B`, then the script path;
@@ -334,14 +337,17 @@ to four.
 
 - The script is portable Python 3.9 or later for POSIX systems, such as
   macOS and Linux, and refuses to run on any other system.
-- Core's computer resource runs on macOS and Linux, and Windows has none. On
-  Windows the skill loads, but its commands cannot run.
-- On Linux the skill is untested: Core's Linux computer resource starts only
-  on the one container runtime it was tested on, and that image has no
-  `/usr/bin/python3`. No other Linux system has Core's computer resource
-  today, so the skill's commands cannot run there at all; only your own
-  terminal steps can, and whether the distribution's OpenSSL behaves as the
-  script expects is unverified.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses. Windows is not
+  supported: Core prepares a skill's copy for a turn only on POSIX systems,
+  and Windows has no `/usr/bin/env`.
+- On Linux the skill is untested: Core's Linux computer resource
+  starts only where Branespace runs on a Python build it has
+  verified, such as the one delivered with Branespace, and the skill's
+  commands also need `/usr/bin/python3` 3.9 or later. No command has been run
+  through it yet, and whether the distribution's OpenSSL behaves as the script
+  expects is unverified.
 - On macOS, `/usr/bin/python3` 3.9 uses LibreSSL with TLS 1.2 and the
   system's certificate file; whether it completes TLS to Asana has not been
   tried.
@@ -462,11 +468,11 @@ compare these with the output of `shasum -a 256` on macOS, or `sha256sum` on
 Linux, for the four files under `skills/asana/`. The released files'
 digests are:
 
-Script SHA-256: 47036508e168df9dd508d6ae9ac46aa38a6d8bf502d506fd4e1c42ca46ce5a25
+Script SHA-256: 45ababad0cd1ad8b2a5efcf8d63cd68efeddf49e9c00e8273f3a2947ba0722d8
 
 Model SHA-256: 2a8781f67e16823880422fbb4676ea0bf0bc1b69450761ff0798927ef3259cf5
 
-Fetch SHA-256: 79ceb220f6818f20cd6965932143bdbaab5b7f497921568fa3dfed564a44eaa5
+Fetch SHA-256: c0fd8024412d9fa0455d2be1fd4e29f5f51187de9a15cfd3ec290e06d0c27732
 
 Sign-in SHA-256: 7a4d1dc8539985c19450c8a2cb45745d61438f8bc3f192276d9a7af046e472dc
 

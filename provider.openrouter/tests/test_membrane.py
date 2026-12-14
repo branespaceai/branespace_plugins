@@ -102,7 +102,8 @@ class MembraneTests(unittest.TestCase):
         for answer, code in (
             (OpenRouterHttpTransportError("authentication_failed"), "authentication_failed"),
             (OpenRouterHttpTransportError("rate_or_quota_limited"), "rate_or_quota_limited"),
-            (OpenRouterHttpTransportError("timeout"), "timeout"),
+            # A card read that gets no answer sent nothing: a definite failure.
+            (OpenRouterHttpTransportError("timeout"), "provider_unavailable"),
             (router, "request_rejected"),
         ):
             with self.subTest(code=code):

@@ -1,4 +1,4 @@
-"""Read-only Shopify Admin GraphQL client of the Branespace shopify skill, 0.1.0. Stdlib only.
+"""Read-only Shopify Admin GraphQL client of the Branespace shopify skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B shopify_admin.py COMMAND --shop=SHOP ... on Python 3.9 or
 later (commands.md). It reads one private credential file for the shop, contacts only
@@ -21,7 +21,7 @@ try:
 except ImportError:  # not POSIX: the self-check refuses with unsupported_platform
     pwd = None
 
-VERSION, SCHEMA = "0.1.0", "branespace.skill.shopify.result.v1"
+VERSION, SCHEMA = "0.2.0", "branespace.skill.shopify.result.v1"
 USER_AGENT, API_VERSION = "BranespaceShopifySkill/" + VERSION, "2026-10"
 TOKEN_PATH, GRAPHQL_PATH = "/admin/oauth/access_token", "/admin/api/2026-10/graphql.json"
 FORM_TYPE, JSON_TYPE = "application/x-www-form-urlencoded", "application/json"

@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.cerebras",
+  "summary": "Fast open-model inference on Cerebras with your own API key.",
+  "description": "Text, image and schema-validated inference on Cerebras, plus local function tools for gpt-oss-120b and qwen-3.8-27b. Prompts, images, tool definitions and tool results go to api.cerebras.ai with your API key. Cerebras says it does not store, use or share inputs or outputs, but caches prompt blocks in memory for 5 minutes to an hour and may cache image tokens. Lists your account's models; you can enter others. This plugin works with Cerebras. It is not made or endorsed by Cerebras. Not yet run against a live Cerebras account."
+}

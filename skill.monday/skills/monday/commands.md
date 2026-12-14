@@ -371,8 +371,9 @@ turn. State in your reply at once, and again in each later reply until the
 check is complete, the board, item and group IDs, the agreed name, values or
 update text with each value before (a value of more than 200 characters by its
 first 100 characters and its length), the user's `id` from CHECK and, for an
-update, the baseline update's `id`: Branespace keeps only the newest turns, so
-these statements are what a later check works from.
+update, the baseline that the review stated (the newest update's `id` or that
+there was none) or that it is not known: a later turn may see older turns only
+as a summary, so these statements are what a later check works from.
 
 - CHANGE: read the item with section 6 and compare each changed column's
   `text` and `value` with the before and after values of the review; a value
@@ -389,19 +390,32 @@ these statements are what a later check works from.
   cannot be told apart from a new one, so show every match with its ID,
   `updated_at` and group (`title` and `id`), and say when a match is
   outside the reviewed group.
-- POST_UPDATE: read the item's updates with section 8, pages 1 to 4 in
-  order, until a page holds the baseline update of SKILL.md's Changes step
-  6 or has fewer than 25 updates. Take as matches the updates whose
-  `creator.id` is the user's ID from CHECK and that are listed before the
-  baseline update (all of the user's updates when the baseline page had
-  none), whatever their text: an earlier update with the same text is never
-  a match, and a new one is not missed because its text reads differently.
-  For each match, tell the user whether its text looks the same: decode
-  `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#x27;` in `text_body`, then remove
-  every space and line break from both `text_body` and the agreed text, and
-  compare what remains. How `text_body` returns entities and line breaks is
-  not verified. If there was a baseline update and the list ends without
-  it, it was removed: say so and stop.
+- POST_UPDATE: read the item's updates with section 8, pages 1 to 4 in order,
+  until a page holds the baseline update that the review stated (SKILL.md,
+  Changes step 4) or has fewer than 25 updates. Take as matches the updates
+  whose `creator.id` is the user's ID from CHECK and that are listed before
+  the baseline update (all of the user's updates when the baseline page had
+  none), whatever their text: an earlier update with the same text is never a
+  match, and a new one is not missed because its text reads differently. For
+  each match, tell the user whether its text looks the same: decode `&amp;`,
+  `&lt;`, `&gt;`, `&quot;` and `&#x27;` in `text_body`, then remove every
+  space and line break from both `text_body` and the agreed text, and compare
+  what remains. How `text_body` returns entities and line breaks is not
+  verified. If there was a baseline update and the list ends without it, it
+  was removed: say so and stop.
+- POST_UPDATE without a baseline: if none of your messages states the baseline
+  from this change's review verbatim (a summary does not count), the baseline
+  is not known: never take a new one, since the newest update may now be the
+  one that this change posted. Read pages 1 to 4 in order until a page has
+  fewer than 25 updates, and take as possible matches the updates whose
+  `creator.id` is the user's ID from CHECK and whose text looks the same as
+  the agreed text, compared as above. Without the baseline, an earlier update
+  with that text cannot be told apart from a new one, and a new one whose text
+  reads differently could be missed, so the outcome stays unknown even when
+  nothing matched: never report that it was probably not created. Show each
+  possible match with its ID, `created_at` and text, say that the baseline is
+  not known and which pages you read, and ask the user to check the item in
+  monday.com.
 - If nothing matched and the last read still has more to read, the check is
   incomplete and the outcome stays unknown: say so, give the IDs and the
   agreed values, and stop; never report that the change was probably not

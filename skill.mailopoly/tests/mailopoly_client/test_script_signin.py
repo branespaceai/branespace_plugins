@@ -83,7 +83,7 @@ R1, TOKEN = ("POST", "/mcp/oauth/register"), ("POST", "/mcp/oauth/token")
 M1, M2 = ("POST", "/mcp-server/"), ("DELETE", "/mcp-server/")
 FORM_HEADERS = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
 FORM_HEADERS.update(
-    {"Accept-Encoding": "identity", "User-Agent": "branespace-skill-mailopoly/0.1.0"}
+    {"Accept-Encoding": "identity", "User-Agent": "branespace-skill-mailopoly/0.2.0"}
 )
 SMALL = [search_emails(), get_email(), find(catalog(), "send_email")]
 

@@ -153,7 +153,9 @@ class WordingTests(unittest.TestCase):
 
     def test_platform_support_is_stated_plainly(self) -> None:
         for path in (SKILL_MD, SAFETY_MD, README_MD, CATALOG_JSON):
-            self.assertIn("runs on macOS and Linux", normalized(read_text(path)), path.name)
+            text = normalized(read_text(path))
+            self.assertIn("runs on macOS, Linux and Windows", text, path.name)
+            self.assertRegex(text, r"(runs|works) on macOS and Linux", path.name)
         for path in _files():
             name = path.relative_to(ROOT).as_posix()
             self.assertNotRegex(normalized(read_text(path)), _STALE_PLATFORM, name)
@@ -170,7 +172,7 @@ class WordingTests(unittest.TestCase):
     def test_unverified_items_are_marked(self) -> None:
         for path in (SKILL_MD, README_MD, SAFETY_MD):
             self.assertRegex(normalized(read_text(path)), r"not (been )?verified", path.name)
-        self.assertRegex(normalized(read_text(CATALOG_JSON)), r"not yet run against", "catalog")
+        self.assertRegex(normalized(read_text(CATALOG_JSON)), r"Not yet run against", "catalog")
 
 
 if __name__ == "__main__":

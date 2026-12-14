@@ -122,10 +122,10 @@ never uses a shell.
   87,000 characters.
 - **Not marked.** File text from `drive download` never carries gog's
   untrusted-content markers.
-- **Answer size.** A turn whose request and answer together exceed about
-  12,000 characters makes the next turn fail, so the Agent keeps its answer
-  under about 6,000 characters, which leaves room for earlier turns, and
-  summarizes or quotes briefly.
+- **Answer size.** Long answers fill the model's context budget sooner,
+  after which Branespace replaces earlier turns with a summary, so the
+  Agent keeps its answer under about 6,000 characters and summarizes or
+  quotes briefly.
 - **Local models.** With a local Ollama model, long file text or even these
   instructions may be cut off without notice unless Ollama's context length
   is raised. Core's output-limit flag covers only Core's own cut, not a
@@ -212,9 +212,9 @@ a conversation. With `--out=-`, gog writes no Drive file to disk.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, but the Agent can run gog
-only when Branespace runs on macOS (see below). There, if a Keychain dialog
-is pending, gog gives up after about 30 seconds (exit code 1,
+Core's computer resource runs on macOS, Linux and Windows, but the Agent can
+run gog only when Branespace runs on macOS (see below). There, if a Keychain
+dialog is pending, gog gives up after about 30 seconds (exit code 1,
 `keyring connection timed out`). The user then runs the setup step 7
 Drive check in their own terminal (answering N if gog asks to
 re-authorize) and chooses Always Allow only if the dialog names gog, for
@@ -230,3 +230,7 @@ session, and that keyring needs a password (`GOG_KEYRING_PASSWORD`) that the
 sealed environment does not supply. Sign-ins saved in a Secret Service
 keyring from the user's terminal are not visible to it, so the skill cannot
 run on Linux today.
+
+On Windows a conversation may run only Windows PowerShell commands, each
+approved on its own, not the `/usr/bin/env` commands this skill uses, so the
+skill cannot run there.

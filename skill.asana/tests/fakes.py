@@ -352,7 +352,7 @@ def digests():
     values = [
         hashlib.sha256(path.read_bytes()).hexdigest() for path in (SCRIPT, MODEL, FETCH, SIGNIN)
     ]
-    return dict({"event": "script", "version": "0.1.0"}, **dict(zip(names, values)))
+    return dict({"event": "script", "version": "0.2.0"}, **dict(zip(names, values)))
 
 
 class DownloadResponse:

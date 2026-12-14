@@ -1,4 +1,4 @@
-"""save and attach of the Branespace higgsfield skill, 0.1.0: the results folder and the
+"""save and attach of the Branespace higgsfield skill: the results folder and the
 turn's outputs folder.
 
 hf_rest.py loads this module by its explicit path after hf_store.py, with STORE set to that
@@ -15,7 +15,7 @@ import os
 import stat
 
 STORE = globals().get("STORE")
-VERSION, OUTPUTS_MAX_FILES, OUTPUTS_MAX_BYTES, READ_CHUNK = "0.1.0", 4, 2097152, 65536
+VERSION, OUTPUTS_MAX_FILES, OUTPUTS_MAX_BYTES, READ_CHUNK = "0.2.0", 4, 2097152, 65536
 
 
 def results_folder(state, receipt, create):

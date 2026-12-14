@@ -22,7 +22,7 @@ import urllib.parse
 
 # Redirect targets besides the same host and the cluster web hosts. Inferred from thin evidence:
 # the first live run is likely to name a refused host, which an owner decision then adds.
-REDIRECT_HOSTS, VERSION = frozenset(("ssrweb.zoom.us",)), "0.1.0"
+REDIRECT_HOSTS, VERSION = frozenset(("ssrweb.zoom.us",)), "0.2.0"
 MAX_URL, MAX_FILE, MAX_ANSWERS, MAX_REQUESTS, MAX_DRAIN = 16384, 5 * 1024 * 1024, 32, 4, 65536
 READ_CHUNK, TIMEOUT, MIN_SECONDS = 65536, 25, 20
 REDIRECTS, SECRET_KEYS = (301, 302, 303, 307, 308), ("access_token", "zak", "token")

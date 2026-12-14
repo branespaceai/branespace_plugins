@@ -12,7 +12,7 @@ import json
 import re
 from fractions import Fraction
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 DIALECTS = (
     "https://json-schema.org/draft/2020-12/schema",
     "https://json-schema.org/draft/2019-09/schema",

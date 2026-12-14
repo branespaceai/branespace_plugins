@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.search.linkup",
+  "summary": "Give agents ranked web results from the Linkup Search API.",
+  "description": "Calls Linkup's Search API at its fast depth and gives the Agent the titles, links and query-relevant snippets of up to eight ranked web results. The answer is assembled only from the text Linkup returns: this plugin asks for search results, never Linkup's sourced answers, structured output or agentic standard and deep searches, and adds no generated text. Each search sends the Agent's query text and your Linkup API key to api.linkup.so. Linkup charges your Linkup account for each successful search ($0.005 per call for search results at this depth, on Linkup's pricing page in December 2026; no charge when a call fails or finds nothing) and applies its rate limits. Linkup says queries may be processed in the US, EU, Canada or APAC unless an enterprise agreement guarantees a region, and zero data retention is available only on request. Configure a Linkup API key connection, select this search provider in a compatible profile and authorize its use. It does not require an inference provider to perform the search. This plugin works with Linkup. It is not made or endorsed by Linkup. Not yet run against a live Linkup account."
+}

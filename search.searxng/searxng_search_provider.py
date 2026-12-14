@@ -202,7 +202,7 @@ def _post_searxng_search(*, endpoint: str, query: str) -> Mapping[str, Any]:
         method="POST",
     )
     try:
-        body = _run_searxng_http_transport_process(
+        response = _run_searxng_http_transport_process(
             request,
             timeout=SEARXNG_SEARCH_TIMEOUT_SECONDS,
             max_response_bytes=SEARXNG_SEARCH_MAX_RESPONSE_BYTES,
@@ -210,11 +210,18 @@ def _post_searxng_search(*, endpoint: str, query: str) -> Mapping[str, Any]:
     except SearxngHttpTransportError as exc:
         raise _SearxngSearchOperationFailure(_provider_failure_code(exc.failure_code)) from None
     try:
-        decoded = json.loads(body.decode("utf-8"))
-    except UnicodeDecodeError, json.JSONDecodeError:
-        raise _SearxngSearchOperationFailure(
+        decoded = json.loads(response.body.decode("utf-8"))
+    except ValueError, RecursionError:
+        # Not UTF-8 JSON, an integer past Python's digit limit, or nesting too deep
+        # to decode. A body that only the connection's close ended may have been
+        # cut, so the outcome is unknown. A framed body's end was marked by its
+        # framing, so one that does not decode is the provider's.
+        code = (
             CapabilityProviderFailureCode.PROVIDER_FAILED
-        ) from None
+            if response.end_proven
+            else CapabilityProviderFailureCode.TRANSPORT_FAILED
+        )
+        raise _SearxngSearchOperationFailure(code) from None
     if not isinstance(decoded, Mapping):
         raise _SearxngSearchOperationFailure(CapabilityProviderFailureCode.PROVIDER_FAILED)
     return decoded

@@ -1,7 +1,7 @@
 [project]
 name = "branespace-skill-gitlab"
-version = "0.1.0"
-description = "Branespace GitLab skill that drives the GitLab CLI (glab) (R&D candidate)"
+version = "0.2.0"
+description = "Branespace GitLab skill that drives the GitLab CLI (glab)"
 requires-python = ">=3.14"
 dependencies = []
 

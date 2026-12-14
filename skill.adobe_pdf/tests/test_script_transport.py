@@ -64,7 +64,7 @@ class HostAndHeaderTests(ScriptTestCase):
             {
                 "Content-type": "application/x-www-form-urlencoded",
                 "Accept": "application/json",
-                "User-agent": "branespace-skill-adobe-pdf/0.1.0",
+                "User-agent": "branespace-skill-adobe-pdf/0.2.0",
             },
         )
         for record in (allocate, submit):
@@ -78,12 +78,12 @@ class HostAndHeaderTests(ScriptTestCase):
         # Accept-Encoding, Connection and Content-Length inside its handlers.
         self.assertEqual(
             upload["headers"],
-            {"Content-type": "application/pdf", "User-agent": "branespace-skill-adobe-pdf/0.1.0"},
+            {"Content-type": "application/pdf", "User-agent": "branespace-skill-adobe-pdf/0.2.0"},
         )
         with open(self.submit_argv()[3][len("--input=") :], "rb") as stream:
             self.assertEqual(upload["body"], stream.read())
         for record in opener.requests:
-            self.assertEqual(record["headers"]["User-agent"], "branespace-skill-adobe-pdf/0.1.0")
+            self.assertEqual(record["headers"]["User-agent"], "branespace-skill-adobe-pdf/0.2.0")
             self.assertFalse([k for k in record["headers"] if k.lower().startswith("x-amz")])
 
     def test_storage_download_sends_only_accept_and_user_agent(self):
@@ -100,7 +100,7 @@ class HostAndHeaderTests(ScriptTestCase):
         self.assertEqual((result.sent, result.status, result.body), ("yes", 200, b"x"))
         headers = run.opener.requests[0]["headers"]
         self.assertEqual(
-            headers, {"Accept": "*/*", "User-agent": "branespace-skill-adobe-pdf/0.1.0"}
+            headers, {"Accept": "*/*", "User-agent": "branespace-skill-adobe-pdf/0.2.0"}
         )
 
     def test_header_injection_is_refused_before_sending(self):

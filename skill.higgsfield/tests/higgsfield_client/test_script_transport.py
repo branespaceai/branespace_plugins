@@ -26,7 +26,7 @@ SIX += ("minimax/h3/text-to-video",)
 BODY, KEY = b'{"aspect_ratio":"1:1","prompt":"P"}', (S.FAKE_KEY_ID, S.FAKE_SECRET)
 AUTHORIZATION = "Key " + S.FAKE_KEY_ID + ":" + S.FAKE_SECRET
 BASE = {"Authorization": AUTHORIZATION, "Accept": "application/json", "Accept-Encoding": "identity"}
-BASE["User-Agent"] = "branespace-skill-higgsfield/0.1.0"
+BASE["User-Agent"] = "branespace-skill-higgsfield/0.2.0"
 PROXIES = {"https_proxy": "http://proxy.invalid:3128", "HTTPS_PROXY": "http://proxy.invalid:3128"}
 PROXIES.update(http_proxy="http://proxy.invalid:3128", HTTP_PROXY="http://proxy.invalid:3128")
 PROXIES.update(ALL_PROXY="socks5://proxy.invalid:1080", all_proxy="socks5://proxy.invalid:1080")

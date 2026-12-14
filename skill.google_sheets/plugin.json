@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.skill.google_sheets",
   "name": "Google Sheets (gog)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "skill",
   "entrypoints": {},
   "capabilities": {"provides": [], "requires": []},

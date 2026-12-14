@@ -744,7 +744,7 @@ class SealedProcessTests(unittest.TestCase):
         }
         self.assertEqual(
             lines[0],
-            {"event": "script", "name": "zoom_rest.py", "version": "0.1.0", "sha256": digests},
+            {"event": "script", "name": "zoom_rest.py", "version": "0.2.0", "sha256": digests},
         )
         data = lines[-1]["data"]
         self.assertTrue(data["isolated"] and data["no_site"] and data["dont_write_bytecode"])

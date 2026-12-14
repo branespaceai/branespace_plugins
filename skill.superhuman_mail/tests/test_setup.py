@@ -193,8 +193,9 @@ class SetupStepsTests(unittest.TestCase):
                 '`realpath "$(command -v mcporter)"`', "plaintext JSON file", "(mode 0600)",
                 "`XDG_DATA_HOME`", '`"imports": []`', "`allowedTools`", "`oauthRequestedScope`",
                 "`oauthRedirectUrl`", "`offline_access`", f"`{SERVER}`", SHARED_SIGN_IN,
-                "`bunfig.toml`", "Node.js 24 or later", "Windows has no Branespace computer "
-                "resource", "Business or higher", "Ask AI turned on", "up to about two days",
+                "`bunfig.toml`", "Node.js 24 or later",
+                "on Windows a conversation may run only Windows PowerShell commands",
+                "Business or higher", "Ask AI turned on", "up to about two days",
                 "Superhuman Mail extension", "customer success manager", "Superhuman Mail has "
                 "no public API and no personal API tokens", "which its terms forbid",
                 "dynamic client registration", "`drwx------`", "`-rw-------`",

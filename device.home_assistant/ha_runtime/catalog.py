@@ -216,7 +216,8 @@ class Catalog:
             text = clean_text(candidate, MAX_NAME_BYTES)
             if text:
                 return text
-        return facts.entity_id
+        # Entity ids may hold 255 characters; the record schemas cap a name at 160.
+        return clean_text(facts.entity_id, MAX_NAME_BYTES)
 
     def entity_unit(self, facts: EntityFacts) -> str:
         attributes = facts.state.get("attributes") or {}
@@ -377,7 +378,8 @@ class Catalog:
 
     def _area_name(self, area_id: str) -> str:
         entry = self._areas.get(area_id) or {}
-        return clean_text(entry.get("name"), MAX_NAME_BYTES) or area_id
+        # Area keys may hold 255 bytes; the record schemas cap a name at 160.
+        return clean_text(entry.get("name"), MAX_NAME_BYTES) or clean_text(area_id, MAX_NAME_BYTES)
 
     def _device_name(self, device_id: str) -> str:
         entry = self._devices.get(device_id) or {}

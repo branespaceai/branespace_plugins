@@ -49,11 +49,14 @@ SharePoint themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and this skill
-   can run on both, because its commands run only curl, which reads the
-   user's token file; Ortie runs only in the user's own terminal.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux
+   and Windows, but on Windows a conversation may run only Windows
+   PowerShell commands, not the `/usr/bin/env` commands this skill uses.
+   This skill can run on macOS and Linux, because its commands run only
+   curl, which reads the user's token file; Ortie runs only in the user's
+   own terminal.
 2. **Setup is the user's.** The user registers their Entra apps, signs in
    with Ortie and writes the token files in their own terminal
    ([setup.md](setup.md)). Never run `ortie` in any form, never read, print,

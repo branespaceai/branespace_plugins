@@ -68,7 +68,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "QuickBooks Online (curl)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
         pyproject = read_text(ROOT / "pyproject.toml")
         self.assertIn(f'\nversion = "{self.manifest["version"]}"\n', pyproject)
@@ -138,18 +138,18 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_terms_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
-        self.assertIn("only in sandbox companies after you agree to the exact change",
-                      raw["summary"])
+        self.assertIn("Only in sandbox companies, and only after you agree to the exact change", raw["description"])
         for text in (raw["summary"], raw["description"]):
             self.assertTrue(text.isascii() and text.isprintable())
-            for phrase in ("QuickBooks", "curl", "sandbox"):
-                self.assertIn(phrase, text)
+        self.assertIn("QuickBooks", raw["description"])
+        for phrase in ("QuickBooks", "curl", "sandbox"):
+            self.assertIn(phrase, raw["description"])
         description = raw["description"]
         for phrase in (
             "never sends", "Intuit's Developer Terms", "Branespace Core does not store",
-            "approval of every command", "selected model provider", "runs on macOS and Linux",
-            "not yet run against Intuit",
+            "approval of every command", "selected model provider",
+            "which runs on macOS, Linux and Windows; the skill works on macOS and Linux.",
+            "Not yet run against Intuit",
             "It never sends or emails anything, never creates invoices or payments, never voids "
             "or deletes anything, never moves money and never writes to a production company.",
             "Only in sandbox companies, and only after you agree to the exact change",

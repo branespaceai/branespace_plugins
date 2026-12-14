@@ -15,8 +15,10 @@ ls -l /usr/bin/find /usr/bin/grep /usr/bin/wc /usr/bin/head
 This prints one line for each of the four tools. macOS and current Linux
 distributions ship all four in `/usr/bin`. On a Linux system that keeps
 grep only in `/bin`, the command reports that `/usr/bin/grep` does not
-exist, and the skill cannot run there. Windows has no Branespace computer
-resource, so the skill cannot run there either.
+exist, and the skill cannot run there. Core's computer resource runs on
+macOS, Linux and Windows, but on Windows a conversation may run only Windows
+PowerShell commands, each approved on its own, not the `/usr/bin/env`
+commands this skill uses, so the skill cannot run there either.
 
 ## 2. Find the vault folder's full path
 

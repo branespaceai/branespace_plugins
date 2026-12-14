@@ -42,7 +42,15 @@ def model_instances(connection, timeout=10):
     without a loaded instance is never offered or named, so this plugin never
     sends a request that LM Studio would first have to satisfy by loading one.
     """
-    raw = request_json(connection=connection, path="api/v1/models", timeout=timeout)
+    try:
+        raw = request_json(connection=connection, path="api/v1/models", timeout=timeout)
+    except LmStudioHttpTransportError as error:
+        # This content-free read comes before anything is sent. A server that is
+        # closed or silent is therefore a definite provider_unavailable, not the
+        # uncertain timeout or transport_failed of a request that may have run.
+        if error.failure_code in ("timeout", "transport_failed"):
+            raise LmStudioHttpTransportError("provider_unavailable") from None
+        raise
     rows = raw.get("models")
     if type(rows) is not list or len(rows) > 10000:
         raise LmStudioProviderError()

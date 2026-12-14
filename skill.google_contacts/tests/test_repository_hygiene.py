@@ -102,12 +102,19 @@ class WordingTests(unittest.TestCase):
             self.assertNotRegex(read_text(path), _DEVICE_WORDING, path.relative_to(ROOT).as_posix())
 
     def test_platform_support_is_stated_plainly(self) -> None:
-        # Core's computer resource runs on macOS and Linux, but gog run by Branespace on
+        # Core's computer resource runs on macOS, Linux and Windows, but gog run by Branespace on
         # Linux cannot read its saved sign-in, so the skill works only on macOS today.
         required = {
             "works only on macOS today": (SKILL_MD, README_MD, CATALOG_JSON, AGENTS_MD),
-            "runs on macOS and Linux": (SKILL_MD, SAFETY_MD, README_MD, AGENTS_MD),
-            "provides one on macOS and Linux": (CATALOG_JSON,),
+            "runs on macOS, Linux and Windows": (SKILL_MD, SAFETY_MD, README_MD, AGENTS_MD),
+            "a conversation may run only Windows PowerShell commands": (
+                SKILL_MD,
+                SAFETY_MD,
+                README_MD,
+                AGENTS_MD,
+                CATALOG_JSON,
+            ),
+            "provides one on macOS, Linux and Windows": (CATALOG_JSON,),
         }
         for phrase, paths in required.items():
             for path in paths:

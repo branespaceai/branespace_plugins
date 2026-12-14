@@ -11,6 +11,7 @@ REPLY_PREFIX = "[Branespace]"
 MAX_TEXT_BYTES = 16_384
 MAX_SLACK_TEXT_CHARACTERS = 40_000
 TRANSPORT = "socket_mode"
+MAX_AGE_SECONDS = 100  # Inside Core's 120-second window, which it rechecks slightly later.
 SETTINGS_KEYS = frozenset(("app_id", "bot_id", "bot_user_id", "team_id", "transport"))
 _ID = re.compile(r"[A-Z][A-Z0-9]{2,31}")
 _TS = re.compile(r"([0-9]{9,11})\.([0-9]{6})")
@@ -132,7 +133,7 @@ def admit_event(payload: object, *, route: Route, live_at: datetime, now: dateti
     if (
         any(value.utcoffset() is None for value in (live_at, now))
         or created < live_at
-        or not -30 <= (now - created).total_seconds() <= 120
+        or not -30 <= (now - created).total_seconds() <= MAX_AGE_SECONDS
     ):
         raise InvalidEvidence("message_not_fresh")
     return IncomingText(event["ts"], created, _text(event.get("text")))

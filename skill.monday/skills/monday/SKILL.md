@@ -47,11 +47,11 @@ that they can do it in monday.com themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and this skill
-   works on both, because commands read only the user's curl configuration
-   file.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, and this skill works on macOS and Linux, because commands read
+   only the user's curl configuration file.
 2. **Setup is the user's.** The user gets a personal API token in monday.com
    and saves it in a curl configuration file, CONFIG, in their own terminal
    ([setup.md](setup.md)). Never read, print, copy or change that file, never
@@ -84,17 +84,17 @@ that they can do it in monday.com themselves.
    not earlier curl output. Reuse an ID, a cursor or a label ID from an
    earlier turn only if it appears verbatim in an earlier message; otherwise
    read again, which costs another approval. So state every ID and cursor that
-   you may need again in your reply. Branespace passes on at most 10 earlier
-   turns within 12,000 characters, newest first, and the next turn fails when
-   the newest turn alone is longer: keep each reply under about 6,000
-   characters, show at most 25 boards, items, subitems, updates or files in
-   one reply and offer the rest, and restate in each reply the facts that a
-   later turn will need. These include CURL and CONFIG: restate both verbatim,
-   in one short line, in every reply that shows a review or reports a
-   command's result, so that later turns still have them when the setup
-   message is no longer passed on. If neither the setup message nor such a
-   line of yours is visible, ask the user to send the setup message again and
-   run nothing until they do.
+   you may need again in your reply. When a conversation outgrows the model's
+   context budget, Branespace replaces earlier turns with a summary, which may
+   not keep exact values: keep each reply under about 6,000 characters, show
+   at most 25 boards, items, subitems, updates or files in one reply and offer
+   the rest, and restate in each reply the facts that a later turn will need.
+   These include CURL and CONFIG: restate both verbatim, in one short line, in
+   every reply that shows a review or reports a command's result, so that
+   later turns still have them when the setup message survives only in a
+   summary. A summary is not such a message or line: if neither the setup
+   message nor such a line of yours is visible, ask the user to send the setup
+   message again and run nothing until they do.
 5. **Identity check.** Run CHECK before the first other command of the
    conversation, and again after HTTP 401 or 403 or when the user says that
    the token or the key file changed. Continue only if curl exits 0, the
@@ -103,6 +103,11 @@ that they can do it in monday.com themselves.
    here were not written for: stop and tell the user. Report the user's
    `name` and `id`, the account's `name` and `id`, and the version's `kind`
    and `value` in your reply.
+6. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every change, never "Allow for this request", which would let
+   the identical command, with the same arguments in the same folder, run
+   again without asking until the current prompt finishes. Say so in each
+   review before a change.
 
 ## Command shape
 
@@ -333,16 +338,15 @@ value:
 2. Limits: the values of Column values, and for an update 1 to 1,000
    characters of plain text, line breaks allowed, with spaces as Column values
    says. The new names and texts of one change hold at most 3,000 characters
-   together, so that its review fits what Branespace passes on to later turns
-   (Before the first command, item 4). No links beyond plain text, no mentions
-   and no formatting. The whole body is at most 8,192 bytes. This can bind
-   before the character limits for texts with many emoji or other characters
-   outside ASCII (up to 4 bytes per character in the body; an emoji with
-   U+FE0F, such as U+2764 U+FE0F, counts as two characters and takes 6 bytes).
-   If a text is over its limit, the new names and texts are over 3,000
-   characters together or the body would exceed 8,192 bytes, tell the user and
-   ask them to shorten it, or to split it into separate changes, each with its
-   own review.
+   together, so that its review fits one short reply (Before the first
+   command, item 4). No links beyond plain text, no mentions and no
+   formatting. The whole body is at most 8,192 bytes. This can bind before the
+   character limits for texts with many emoji or other characters outside
+   ASCII (up to 4 bytes per character in the body; an emoji with U+FE0F, such
+   as U+2764 U+FE0F, counts as two characters and takes 6 bytes). If a text is
+   over its limit, the new names and texts are over 3,000 characters together
+   or the body would exceed 8,192 bytes, tell the user and ask them to shorten
+   it, or to split it into separate changes, each with its own review.
 3. The update body is `<p>`, the agreed text with `&` written as `&amp;`,
    `<` as `&lt;`, `>` as `&gt;`, `"` as `&quot;` and `'` as `&#x27;` and each
    line break as `<br>`, then `</p>`. Nothing else goes between `<p>` and
@@ -352,41 +356,46 @@ value:
    name and ID, the item's name and ID or, for a new item, the group's title
    and ID and the exact name, for each column its title, ID and type with the
    exact value before and after (for a status, the label's text and its `id`),
-   and the exact update text. Show a value before of more than 300 characters
-   by its first 200 characters and its length, and say so. Say that everyone
-   with access to the board will see the change, that it may start the board's
-   automations and integrations and notify people, and that the checks before
-   it are not a lock. Point out every character that is not plain ASCII; the
-   approval dialog does not reveal invisible characters. Show the new item
-   name, each name, `text` and `long_text` value before and after and the
-   update text each in its own fenced `text` block, whose fence has at least
-   three backticks and more than any run of backticks in the text, never as
-   formatted text: the conversation formats Markdown, which can hide a link or
-   change the text.
+   and the exact update text. For POST_UPDATE, also read UPDATES page 1 in the
+   same Run and show the baseline: the `id` of its first (newest) update, or
+   that it has none. The review states it because commands.md section 14 needs
+   it if the outcome is unknown and a turn that fails right after the change
+   leaves no reply; if that page cannot be read, offer no update. Show a value
+   before of more than 300 characters by its first 200 characters and its
+   length, and say so. Say that everyone with access to the board will see the
+   change, that it may start the board's automations and integrations and
+   notify people, and that the checks before it are not a lock. Point out
+   every character that is not plain ASCII; the approval dialog does not
+   reveal invisible characters. Show the new item name, each name, `text` and
+   `long_text` value before and after and the update text each in its own
+   fenced `text` block, whose fence has at least three backticks and more than
+   any run of backticks in the text, never as formatted text: the conversation
+   formats Markdown, which can hide a link or change the text.
 5. Wait for the user's explicit agreement to that exact target and change.
    If anything changes, show it again.
-6. Right before the change, in the same Run, run CHECK first. Continue only
-   if it passes the Identity check (Before the first command, item 5) and
-   its user `id` and account `id` equal the ones shown in the review (step
-   4); otherwise stop and start a new review. Then run BOARD, and stop unless
-   the board has `"state":"active"`, `"type":"board"`,
+6. Right before the change, in the same Run, run CHECK first. Continue only if
+   it passes the Identity check (Before the first command, item 5) and its
+   user `id` and account `id` equal the ones shown in the review (step 4);
+   otherwise stop and start a new review. Then run BOARD, and stop unless the
+   board has `"state":"active"`, `"type":"board"`,
    `"hierarchy_type":"classic"` and `"access_level":"edit"`, every column in
    VALUES has `"archived":false` and the type shown in the review, every
-   status label still fits Column values, and for a new item the group
-   exists and is neither `archived` nor `deleted`. For CHANGE and
-   POST_UPDATE then run ITEM, and stop unless it returns the item with
-   `"state":"active"`, a null `parent_item` and a `board.id` equal to the
-   board's ID, and for CHANGE the before values shown in the review. For
-   POST_UPDATE then run UPDATES page 1 and state in your reply the `id` of
-   its first (newest) update, or that it has none: this is the baseline that
-   commands.md section 14 needs if the outcome is unknown. If this change
-   repeats one whose outcome was unknown (step 10), then, after these reads
-   and in the same Run, repeat the read-only check of commands.md section 14
-   for the original: UPDATES from page 1 with the original's baseline for
-   POST_UPDATE (the page just read counts), and for CREATE and CREATE_NAME
-   the ITEMS and NEXT_ITEMS check for the agreed name in every group, not
-   only the reviewed one. Stop and tell the user on any possible match, and
-   also when the check is incomplete.
+   status label still fits Column values, and for a new item the group exists
+   and is neither `archived` nor `deleted`. For CHANGE and POST_UPDATE then
+   run ITEM, and stop unless it returns the item with `"state":"active"`, a
+   null `parent_item` and a `board.id` equal to the board's ID, and for CHANGE
+   the before values shown in the review. For POST_UPDATE, the baseline is the
+   one that the review stated (step 4) and needs no new read; never take a new
+   one after the user agreed to the update: if no message of yours states it,
+   stop and start a new review. The review came before the change, so an
+   update that the change posts is always newer than that baseline. If this
+   change repeats one whose outcome was unknown (step 10), then, after these
+   reads and in the same Run, repeat the read-only check of commands.md
+   section 14 for the original: UPDATES from page 1 with the original's
+   baseline for POST_UPDATE, never the one that the new review stated, and for
+   CREATE and CREATE_NAME the ITEMS and NEXT_ITEMS check for the agreed name
+   in every group, not only the reviewed one. Stop and tell the user on any
+   possible match, and also when the check is incomplete.
 7. Send exactly one CHANGE, CREATE, CREATE_NAME or POST_UPDATE with the
    agreed values. The approval dialog shows the same body; it must match
    what the user agreed to.
@@ -420,19 +429,26 @@ value:
     name and ID or the group's title and ID, the agreed name, values or update
     text, each with its value before (a value of more than 200 characters by
     its first 100 characters and its length), the user's `id` from CHECK and,
-    for POST_UPDATE, the baseline update's `id` or that there was none. Check
-    by reading only (commands.md, section 14). A match found there may not
-    come from this change, so never report it as created on your own: the
-    outcome stays unknown unless the user confirms that it is the one from
-    this change. For POST_UPDATE, every update by the user that is newer than
-    the baseline (step 6) is a possible match, whatever its text; compare the
-    texts as section 14 says only to tell the user whether they look the same.
-    If nothing matched and the last read still has more to read, the check is
-    incomplete and the outcome stays unknown: say so, give the IDs and the
-    agreed values, and stop; never report that the change was probably not
-    applied. Until then the outcome stays unknown and the change must not be
-    sent again. Only a new review that the user explicitly asks for can lead
-    to a new change.
+    for POST_UPDATE, the baseline that the review stated (the newest update's
+    `id` or that there was none) or that it is not known. Check by reading
+    only (commands.md, section 14). A match found there may not come from this
+    change, so never report it as created on your own: the outcome stays
+    unknown unless the user confirms that it is the one from this change. For
+    POST_UPDATE, every update by the user that is newer than the baseline
+    (step 4) is a possible match, whatever its text; compare the texts as
+    section 14 says only to tell the user whether they look the same. If none
+    of your messages states the baseline from this change's review verbatim (a
+    summary does not count), the baseline is not known: never take a new one,
+    since the newest update may now be the one that this change posted. Then
+    every update by the user whose text looks the same as the agreed text is a
+    possible match, and the outcome stays unknown even when there is none:
+    tell the user what you found and ask them to check the item in monday.com
+    (section 14). If nothing matched and the last read still has more to read,
+    the check is incomplete and the outcome stays unknown: say so, give the
+    IDs and the agreed values, and stop; never report that the change was
+    probably not applied. Until then the outcome stays unknown and the change
+    must not be sent again. Only a new review that the user explicitly asks
+    for can lead to a new change.
 11. You cannot undo a change. Tell the user that they can change or delete
     it in monday.com themselves.
 

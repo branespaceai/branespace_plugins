@@ -134,7 +134,9 @@ a conversation, they revoke it in Asana at once.
 
 The script is portable Python, but it runs only where Branespace provides a
 computer resource that admits `/usr/bin/env`. Core's computer resource runs
-on macOS and Linux, and Windows has none. On Linux the skill is untested:
-Core's Linux computer resource starts only on the one container runtime it
-was tested on, and that image has no `/usr/bin/python3`. Channel routes are
+on macOS, Linux and Windows, but on Windows a conversation may run only
+Windows PowerShell commands, each approved on its own, not the `/usr/bin/env`
+commands this skill uses, so the skill cannot run there. On Linux the skill is
+untested: Core's Linux computer resource starts only
+where Branespace runs on a Python build it has verified. Channel routes are
 not supported: the skill runs only in Web Shell conversations.

@@ -4,6 +4,8 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
+from branespace_tavily_http_transport import TavilyHttpResponse
+
 NON_SECRET_TEST_KEY = "tvly-test-key-do-not-log"
 
 
@@ -100,3 +102,9 @@ class FakeHttpResponse:
 
     def read(self, maximum: int) -> bytes:
         return self.body[:maximum]
+
+
+def transport_answer(body: bytes, *, end_proven: bool = True) -> TavilyHttpResponse:
+    """What the transport hands the provider: a 2xx body, and how it ended."""
+
+    return TavilyHttpResponse(body=body, end_proven=end_proven)

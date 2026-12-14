@@ -23,7 +23,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against curl 8.7.1, the Firecrawl v2 API
+Status: R&D candidate 0.2.1, written against curl 8.7.1, the Firecrawl v2 API
 documentation and Firecrawl's open-source server at tag v2.11.444. It has not
 been run against the live Firecrawl API; see
 [Limits](#limits-and-unverified-items).
@@ -71,8 +71,9 @@ forms that send a body use one of six fixed bodies. The exact forms are in
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill runs on
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`), Linux
+  (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`); this skill runs on
   macOS and Linux (see [Platforms](#platforms)).
 - curl 7.83.0 or newer on the same computer; 8.4.0 or newer is recommended.
 - A Firecrawl account with credits, and a network that reaches
@@ -100,8 +101,10 @@ with the skill's `-sS` it prints no warning. curl 8.4.0 or newer stops
 oversized responses more reliably; the skill was written against curl 8.7.1.
 macOS includes curl at `/usr/bin/curl`. Linux distributions ship different
 versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the skill has
-no other form for it. Windows has no Branespace computer resource, so the
-skill cannot run there.
+no other form for it. Core's computer resource runs on macOS, Linux and
+Windows, but on Windows a conversation may run only Windows PowerShell
+commands, each approved on its own, not the `/usr/bin/env` commands this skill
+uses, so the skill cannot run there.
 
 ### 2. Create a dedicated Firecrawl key
 
@@ -142,25 +145,92 @@ never paste them into a conversation.
 ### 4. Save the key in a curl configuration file
 
 ```sh
+(
+set +x +a; unset FC_KEY
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 mkdir -p -m 700 ~/.config/brane-firecrawl
 chmod 700 ~/.config/brane-firecrawl
 umask 077
-read -rs FC_KEY
-printf 'header = "Authorization: Bearer %s"\n' "$FC_KEY" > ~/.config/brane-firecrawl/firecrawl.curl
-unset FC_KEY
-chmod 600 ~/.config/brane-firecrawl/firecrawl.curl
+FC_KEY=; while [ -z "$FC_KEY" ]; do printf 'Firecrawl API key (hidden), then Return: '; read -rs FC_KEY || { FC_KEY=; break; }; printf '\n'; case "$FC_KEY" in *[[:space:][:cntrl:]\'\"\(\)\;\$\|\&\<\>\\\`]*) FC_KEY= ;; ????????????????*) ;; *) FC_KEY= ;; esac; done
+trap - TSTP
+[ -n "$FC_KEY" ] || printf '\nNothing was saved.\n'
+[ -z "$FC_KEY" ] || { command rm -f ~/.config/brane-firecrawl/firecrawl.curl && printf 'header = "Authorization: Bearer %s"\n' "$FC_KEY" >| ~/.config/brane-firecrawl/firecrawl.curl && chmod 600 ~/.config/brane-firecrawl/firecrawl.curl; }
+)
 ```
 
-After `read -rs FC_KEY`, paste the key and press Return; nothing is shown.
-`umask 077` makes new files readable only by you, until you close that
-terminal window. `read -rs` keeps the key off the screen and out of the shell
-history, and `printf` is built into the shell (zsh and bash), so the key is
-in no program's command line. The file holds exactly one line,
-`header = "Authorization: Bearer fc-..."`, which curl reads with `-K`, and
-`unset FC_KEY` removes the key from the shell. Never put the key anywhere
-else: not into an environment variable for Branespace (such as
-`FIRECRAWL_API_KEY`), a URL, a command line, a prompt or a conversation. To
-replace the key later, run the same lines again.
+The block is for bash and zsh: in ksh, `read -rs` would show the key and save
+it in the shell history. Paste the whole block and press Return. When it asks
+for the key, paste the key and press Return; nothing is shown. Never paste the
+key before the block asks for it. At the prompt, Control-Z does nothing, and
+Control-C cancels without saving anything. If the block prints "Nothing was
+saved.", it has ended without a key, as after Control-D or once a bash that
+sets `TMOUT` has waited that many seconds. Run it again before you paste the
+key. If bash's `TMOUT` ended the wait after you had pasted the key but before
+you pressed Return, the key is now on your shell's command line, shown: press
+Control-C, not Return, to drop it (Control-U would keep it in the shell's kill
+ring, from which Control-Y brings it back), then paste the block again. `(`
+and `)` make the shell read every line before it runs any of them, so
+`read -rs` waits for the key even in a shell that runs pasted lines one at a
+time, such as macOS's bash 3.2; without them, `read` would take the next
+pasted line as the key, and the key pasted afterwards would run as a command,
+shown on the screen and kept in the shell history. They also make the block a
+subshell, so the key and `umask 077` end with it, even if you press Control-C
+at the prompt. In its first line, `set +x +a` keeps a shell that traces its
+commands from showing the key and one that exports every variable from handing
+it to `rm` and `chmod`, and `unset` drops any variable of the same name, for
+this block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, turns off job control in
+the block and makes it ignore Control-Z: stopped at the prompt and resumed
+with `fg`, it would show the key as you paste it. With job control on, as zsh
+leaves it in the block when its `POSIX_JOBS` option is set, zsh would refuse
+that trap and end the block before it asks. In macOS's bash 3.2 the trap has
+no effect once your shell has run any `trap` naming TSTP, a known limit: there
+Control-Z still stops the block, and after `fg` the key shows as you paste it.
+`trap - DEBUG` drops a DEBUG trap that the block would inherit from a bash
+with `functrace` or `extdebug` (bash-preexec can set them): in bash 5.1 and
+5.2, such a trap gives the terminal back to your shell after `mkdir` and
+`chmod`, so the block would still ask but stop in `read -rs`, and the key you
+paste would go to your shell. `ulimit -c 0` turns off core files for the block
+and the commands it runs: with them on in your shell, Control-\ while the
+block runs a command after the read would leave a core file holding the key.
+The loop around `read -rs` asks again after an empty line: zsh, the default
+shell on macOS, waits for Return after a paste, while bash 3.2 may already be
+running the block, so that Return does no harm. It also asks again after
+anything that cannot be the key, such as `fg` typed after Control-Z or a line
+of the block pasted a second time, which would otherwise be saved, and the key
+you paste next would run as a command, shown on the screen and kept in the
+shell history; Control-D on an empty line ends it without a key. `umask 077`
+makes the file that the block writes readable only by you. `read -rs` keeps
+the key off the screen and out of the shell history. The `case` in the loop
+refuses a value with a space, a tab, a quote, a parenthesis, `;`, `$`, `|`,
+`&`, `<`, `>`, a backslash or a backtick, characters of shell commands that
+would also break the header line, or with fewer than 16 characters, and the
+loop asks again; the key's format is not checked (that every Firecrawl key
+passes this check is not verified). It also refuses a value with a control
+character, such as the Escape that an arrow key sends at the hidden prompt.
+`trap - TSTP` after the loop lets Control-Z stop the block again once the key
+is read: under that trap, zsh would hang after Control-Z while the block runs
+a command such as `rm`. Even without that trap, zsh 5.9 now and then hangs
+after such a Control-Z and `fg`, through a race in zsh itself that a plain
+subshell shows too; Control-C ends it. After `bg` instead of `fg`, the block
+can spin in the background until `kill` with its job number, such as
+`kill %1`, ends it. `printf` is built into the shell (zsh and bash), so the
+key is in no program's command line. The file holds exactly one line,
+`header = "Authorization: Bearer fc-..."`, which curl reads with `-K`. Nothing
+is written until you have entered a key, so Control-D at the prompt leaves an
+old file as it was. When the loop ends without a key, the line after
+`trap - TSTP` says "Nothing was saved.": after a block that ended without a
+word, you might paste the key at your shell's prompt, where it would run as a
+command, shown on the screen and kept in the shell history. `command rm -f`
+first removes an old file, or a symbolic link in its place (such as one into a
+synced folder of dotfiles), so the key is never written through that link
+(`command` skips an alias or a function named `rm`); `>|` writes the new file
+even when your shell's `noclobber` option is set, and `chmod 600` keeps it
+readable only by you. If removing or writing the file fails, an error message
+shows why, and no key is saved. Never put the key anywhere else: not into an
+environment variable for Branespace (such as `FIRECRAWL_API_KEY`), a URL, a
+command line, a prompt or a conversation. To replace the key later, run the
+same lines again.
 
 ### 5. Check it
 
@@ -227,11 +297,10 @@ rm ~/.config/brane-firecrawl/firecrawl.curl
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, so that any
-user can install it from there. Core does not yet install packages from the
-Registry (remote package acquisition is not admitted in the current
-milestone). Until it does, install it from a local copy of this repository,
-in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/firecrawl` folder. Core
@@ -263,9 +332,14 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every curl command is a separate computer operation. The Web Shell asks
-"Allow this computer operation?" and shows the exact executable, every
-argument and the folder; each approval applies to that one command only.
-Before approving, check that:
+"Allow this computer operation?", shows the exact executable, every
+argument and the folder, and offers "Approve once", "Allow for this
+request" and "Deny". "Approve once" applies to that one command only.
+"Allow for this request" lets the identical command, with the same
+arguments in the same folder, run again without asking until the current
+prompt finishes; a new prompt asks again. Choose "Approve once" for
+every billable command, so that none can spend credits a second time
+without your approval. Before approving, check that:
 
 - the executable is `/usr/bin/env` and the first argument is the curl path
   from the setup message;
@@ -310,8 +384,8 @@ Before approving, check that:
   extraction;
 - every target URL in a body is one that was given or picked in the
   conversation: a public `http://` or `https://` address without a user name,
-  password, unusual port or secret-looking query, and not on `x.com` or
-  `twitter.com`;
+  password, unusual port or secret-looking query, and not on `x.com`,
+  `twitter.com` or `linkedin.com`;
 - nothing else: no second `-K`, no `-H`, `-d`, `--data-binary`, `-F`, `-T`,
   `-o`, `-O`, `-v`, `--trace`, `-D`, `-i`, `-w`, `-L`, `-k`, `-x`, `--url` or
   `--next`, no `@` before a file name, no `-X` other than `DELETE`, no
@@ -336,9 +410,11 @@ cancels only when you ask for that operation.
 
 - The skill text is platform-neutral, and curl runs on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill runs on macOS and Linux: the Agent's commands read only the curl
-  configuration file and need no keyring or terminal.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. This skill runs on macOS and Linux: the Agent's commands read
+  only the curl configuration file and need no keyring or terminal.
 - Linux distributions ship different curl versions; the forms need 7.83.0 or
   newer, so Ubuntu 22.04's curl 7.81.0 is too old.
 - Branespace runs curl without your terminal's proxy and certificate
@@ -432,6 +508,15 @@ cancels only when you ask for that operation.
   JSON extraction), and xAI receives the handle or post ID, so the skill
   refuses `x.com` and `twitter.com` targets, including their subdomains, on
   every path.
+- No LinkedIn pages: Firecrawl does not fetch LinkedIn but answers profile
+  and company pages through the third-party data providers chosen in its
+  dashboard's enrichment settings, for the 5 to 40 credits a page that they
+  charge (4 more with JSON extraction), and each provider it tries receives
+  the URL, so the skill refuses `linkedin.com` targets, including its
+  subdomains, on every path. A short link to LinkedIn, such as an `lnkd.in`
+  link, is not refused, because the Agent cannot see where a link leads, and
+  Firecrawl's documentation does not say how it treats one: Firecrawl may
+  refuse it, or have those providers answer it at their prices. Not verified.
 - The skill is instructions to the model, not enforcement: Firecrawl's
   account limits and the approval dialog are the enforcement.
 - No logins, cookies, forms, browser actions, screenshots, PDF or file

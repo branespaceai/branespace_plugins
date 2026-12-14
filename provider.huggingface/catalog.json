@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.huggingface",
+  "summary": "Open-model inference through Hugging Face Inference Providers with your own access token.",
+  "description": "Text, image and schema-validated inference through Hugging Face's OpenAI-compatible Inference Providers router, plus local function tools for compatible models. Prompts, attached images, tool definitions and tool results are sent to router.huggingface.co with your Hugging Face access token. Hugging Face routes each request through OpenRouter, a separate company that also receives it, to a third-party provider serving the model. That provider's own terms and data handling apply; Hugging Face's pages do not describe OpenRouter's. Add a provider suffix to the model ID to use one provider only. Lists the router's chat models; you can also enter a model ID. This plugin works with Hugging Face. It is not made or endorsed by Hugging Face. Not yet run against a live Hugging Face account."
+}

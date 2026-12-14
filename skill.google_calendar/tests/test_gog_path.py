@@ -16,7 +16,6 @@ from tests.support import (
     SKILL_MD,
     TAILS,
     classify,
-    load_manifest,
     normalized,
     read_text,
 )
@@ -146,7 +145,8 @@ class GogPathTests(unittest.TestCase):
         self.assertTrue(row.endswith(f" {ROW_SENTENCE} |"), row)
         for path in (SETUP_MD, README_MD):
             self.assertEqual(normalized(read_text(path)).count(SETUP_SENTENCE), 1, path.name)
-        version = load_manifest()["version"]
+        # The version that dated record kept then; it never follows a later bump.
+        version = "0.1.2"
         self.assertIn(agents_bullet(version), normalized(read_text(AGENTS_MD)))
 
 

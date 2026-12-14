@@ -17,7 +17,6 @@ from tests.support import (
     SAFETY_MD,
     SETUP_MD,
     SKILL_MD,
-    load_manifest,
     normalized,
     read_text,
 )
@@ -143,10 +142,10 @@ class EarlierTurnsTests(unittest.TestCase):
 
     def test_agents_records_the_carried_over_decisions(self) -> None:
         agents = normalized(read_text(AGENTS_MD))
-        version = load_manifest()["version"]
+        # The plugin's first version, which that record names; it never follows a later bump.
         self.assertIn(
             "The owner made these decisions on 2026-10-16 for the sibling gog skills. This plugin"
-            f" adopts them unchanged from its first version, {version}:",
+            " adopts them unchanged from its first version, 0.1.0:",
             agents,
         )
         self.assertIn(

@@ -46,7 +46,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Google Sheets (gog)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_manifest_is_skill_only_and_declares_no_authority(self) -> None:
@@ -114,7 +114,6 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
         description = raw["description"]
         for phrase in (
             "only after you agree to the exact values",
@@ -125,18 +124,17 @@ class CatalogTests(unittest.TestCase):
             "Branespace Core does not store them",
             "every spreadsheet your account can open",
             "approval of every command, with Approve once for each write,",
-            "This plugin has not been published to a Registry yet, so for now install it from a"
-            " local folder.",
             "other people's",
             "selected model provider",
             "the values you approve go to Google",
             "If you use several gog skills (Gmail, Google Contacts, Google Calendar, Google Drive or"
             " Google Sheets) with the same Google account, sign in once for all of them, as the"
             " setup explains.",
-            "Core provides one on macOS and Linux",
+            "Core provides one on macOS, Linux and Windows, but on Windows a conversation may run"
+            " only Windows PowerShell commands, each approved on its own",
             "the skill works only on macOS today",
             "This plugin is independent: Google and gog's authors did not make or endorse it.",
-            "not yet run against a live Google account",
+            "Not yet run against a live Google account",
         ):
             self.assertIn(phrase, description)
         for field in ("summary", "description"):

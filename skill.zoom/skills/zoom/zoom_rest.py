@@ -1,4 +1,4 @@
-"""Read commands and the shared runtime of the Branespace zoom skill, 0.1.0. Stdlib only.
+"""Read commands and the shared runtime of the Branespace zoom skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B zoom_rest.py COMMAND --name=value ... (commands.md). It
 contacts only zoom.us and api.zoom.us on fixed routes and, for transcript, the download hosts of
@@ -18,7 +18,7 @@ try:
 except ImportError:  # not POSIX: the self-check refuses with unsupported_platform
     pwd = None
 
-VERSION, SCHEMA, NAME = "0.1.0", "branespace.skill.zoom.result.v1", "zoom_rest.py"
+VERSION, SCHEMA, NAME = "0.2.0", "branespace.skill.zoom.result.v1", "zoom_rest.py"
 USER_AGENT, TOKEN_HOST, API_HOST = "branespace-skill-zoom/" + VERSION, "zoom.us", "api.zoom.us"
 FORM_TYPE, JSON_TYPE = "application/x-www-form-urlencoded", "application/json"
 WORKSPACES = "agent-session-workspaces"

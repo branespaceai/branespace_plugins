@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.mistral",
   "name": "Mistral AI",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "provider",
   "entrypoints": {
     "python": "mistral_provider.runtime:register"

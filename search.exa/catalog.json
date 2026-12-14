@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.search.exa",
+  "summary": "Give agents ranked web results from the Exa Search API.",
+  "description": "Calls Exa's Search API and gives the Agent the titles, links and query-relevant highlights of up to eight ranked web results. The answer is assembled only from the passages Exa returns: this plugin requests no full page text, no Exa summaries and no deep search, and adds no generated text. Each search sends the Agent's query text and your Exa API key to api.exa.ai. Exa charges your Exa account for each search request ($7 per 1,000 requests for the auto search type this plugin uses, on Exa's pricing page in December 2026) and applies its rate limits; zero data retention is offered only on Exa's Growth and Enterprise plans. Configure an Exa API key connection, select this search provider in a compatible profile and authorize its use. It does not require an inference provider to perform the search. This plugin works with Exa. It is not made or endorsed by Exa. Not yet run against a live Exa account."
+}

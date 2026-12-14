@@ -27,7 +27,7 @@ REAL = '{"aspect_ratio":"1:1","output_format":"jpg","prompt":"' + PROMPT + '","r
 PRICED = REAL.replace(PROMPT, PLACEHOLDER)
 HEADERS = {"Accept": "application/json", "Accept-Encoding": "identity"}
 HEADERS.update(
-    {"Content-Type": "application/json", "User-Agent": "branespace-skill-higgsfield/0.1.0"}
+    {"Content-Type": "application/json", "User-Agent": "branespace-skill-higgsfield/0.2.0"}
 )
 HEADERS["Authorization"] = "Key " + S.FAKE_KEY_ID + ":" + S.FAKE_SECRET
 NOT_SENT = (

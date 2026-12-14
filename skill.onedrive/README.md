@@ -22,10 +22,9 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against Microsoft Graph v1.0, curl
-8.7.1 and Ortie 3.0.0. It has not been run against a live Microsoft account
-or a real Ortie binary; see
-[Limitations](#limitations-and-unverified-items).
+Status: 0.2.0, written against Microsoft Graph v1.0, curl 8.7.1 and Ortie
+3.0.0. It has not been run against a live Microsoft account or a real Ortie
+binary; see [Limitations](#limitations-and-unverified-items).
 
 ## What the Agent can do
 
@@ -80,9 +79,11 @@ anything, and only it uses the upload token file. The exact forms are in
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`), and this skill can
-  run on both (see [Platforms](#platforms)).
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`),
+  Linux (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`, Windows PowerShell
+  commands only), and this skill can run on macOS and Linux (see
+  [Platforms](#platforms)).
 - curl 7.87.0 or newer and Ortie 3.0.0 on the same computer, and a Microsoft
   365 work or school account or a personal Microsoft account with OneDrive.
 - Your own Microsoft Entra app registrations, which need a Microsoft Entra
@@ -128,9 +129,11 @@ not verified. Alternatively, download the archive for your computer from
 is not recommended here. Ortie runs only in your own terminal, so the skill
 never sees its path. Ortie 3.0.0 changed its configuration and commands from
 2.x; with an older Ortie, these steps may not work. If you also use the
-Outlook mail skill, which was written against Ortie 2.2.0, check its setup
-against the Ortie you install. Windows has no Branespace computer resource,
-so the skill cannot run there.
+Outlook mail skill, it needs Ortie 3 as well and was checked against Ortie
+3.1.0. Core's computer resource runs on macOS, Linux and Windows, but on
+Windows a conversation may run only Windows PowerShell commands, each
+approved on its own, not the `/usr/bin/env` commands this skill uses, so the
+skill cannot run there.
 
 ### 3. Check the environment
 
@@ -384,9 +387,10 @@ that was already issued stays valid until it expires.
 
 ## Enable it in Branespace
 
-Core installs signed packages from a Branespace Registry (ADR-176), but this
-plugin has not been published to a Registry yet, so for now install it from
-a local copy of this repository, in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/onedrive` folder. Core
@@ -474,10 +478,13 @@ a save needs "my drive", a folder listing, "check name" and the upload.
 
 - The skill text is platform-neutral. curl and Ortie run on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill can run on both: the Agent's commands run only curl, which
-  reads your token file and needs no keyring, while Ortie and its keyring
-  are used only in your own terminal. Neither has been tried live.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there. On macOS and Linux it can run: the Agent's commands run
+  only curl, which reads your token file and needs no keyring, while Ortie
+  and its keyring are used only in your own terminal. Neither has been tried
+  live.
 - Keyrings: on macOS, Ortie reads and saves the token with
   `/usr/bin/security` in the Keychain; on Linux, with `secret-tool` in a
   Secret Service keyring, which needs a desktop session.
@@ -588,8 +595,7 @@ a save needs "my drive", a folder listing, "check name" and the upload.
   `*.sharepoint.com` sites) is supported, not national clouds.
 - The skill is instructions to the model, not enforcement: Microsoft's
   permissions and the approval dialog are the enforcement.
-- Channel routes are not supported, and this plugin has not been published
-  to a Registry yet.
+- Channel routes are not supported.
 
 ## Sources
 

@@ -21,7 +21,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0. It has not been run against a real vault or
+Status: R&D candidate 0.2.0. It has not been run against a real vault or
 through Branespace; see [Limitations](#limitations-and-unverified-items).
 
 ## What the Agent can do
@@ -79,8 +79,9 @@ write in Obsidian.
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); see
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`),
+  Linux (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`); see
   [Platforms](#platforms).
 - An Obsidian vault in a folder inside your home folder. Obsidian itself
   does not have to be open, or even installed on this computer, as long as
@@ -100,8 +101,10 @@ ls -l /usr/bin/find /usr/bin/grep /usr/bin/wc /usr/bin/head
 This prints one line for each of the four tools. macOS and current Linux
 distributions ship all four in `/usr/bin`. On a Linux system that keeps
 grep only in `/bin`, the command reports that `/usr/bin/grep` does not
-exist, and the skill cannot run there. Windows has no Branespace computer
-resource, so the skill cannot run there either.
+exist, and the skill cannot run there. Core's computer resource runs on
+macOS, Linux and Windows, but on Windows a conversation may run only Windows
+PowerShell commands, each approved on its own, not the `/usr/bin/env`
+commands this skill uses, so the skill cannot run there either.
 
 ### 2. Find the vault folder's full path
 
@@ -149,9 +152,10 @@ looks for the name `.obsidian` in that folder.
 
 ## Enable it in Branespace
 
-Core can install signed packages from a Registry (ADR-176), but this
-plugin has not been published to a Registry yet, so for now it is installed
-from a local folder, a copy of this repository, in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/obsidian` folder. Core
@@ -229,11 +233,13 @@ the Agent reads only what you need.
 
 ## Platforms
 
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  The skill's commands use only tools that both ship in `/usr/bin`: on
-  macOS, find and grep from FreeBSD, and on Linux, GNU findutils, grep and
-  coreutils. A Linux system that keeps grep only in `/bin` cannot run the
-  skill.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there. The skill's commands use only tools that macOS and Linux
+  both ship in `/usr/bin`: on macOS, find and grep from FreeBSD, and on
+  Linux, GNU findutils, grep and coreutils. A Linux system that keeps grep
+  only in `/bin` cannot run the skill.
 - The two systems print slightly different error text, and macOS puts
   spaces before the size that wc prints; the skill's documents cover both.
 - The commands run with `LC_ALL=C`, so ignoring case in names and searches
@@ -312,8 +318,7 @@ the Agent reads only what you need.
   dialog is the enforcement.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
-- Channel routes are not supported, and this plugin has not been published
-  to a Registry yet.
+- Channel routes are not supported.
 
 ## Sources
 

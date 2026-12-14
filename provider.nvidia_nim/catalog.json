@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.nvidia_nim",
+  "summary": "Models from NVIDIA's hosted API catalog (build.nvidia.com) with your own API key.",
+  "description": "Text, image and schema-validated inference through the OpenAI-compatible chat API of NVIDIA's hosted API catalog (build.nvidia.com), plus local function tools for nvidia/nemotron-3.5-super-vl-120b-a12b. Prompts, attached images, tool definitions and tool results are sent to integrate.api.nvidia.com with your NVIDIA API key. NVIDIA's API trial terms allow internal testing and evaluation only, ask you not to send confidential or personal data, and say NVIDIA collects prompts and outputs, without identifying users, to improve its products, including AI models. Self-hosted NIM containers are not supported. Lists the models NVIDIA returns for the key; you can also enter a model ID. This plugin works with NVIDIA NIM. It is not made or endorsed by NVIDIA. Not yet run against a live NVIDIA account."
+}

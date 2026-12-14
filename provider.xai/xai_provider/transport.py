@@ -468,6 +468,8 @@ def http_failure_status(value):
         return RESOURCE_UNAVAILABLE
     if value == 429:
         return RATE_OR_QUOTA_LIMITED
+    if value in (408, 504):
+        return TIMEOUT
     if 500 <= value <= 599:
         return PROVIDER_UNAVAILABLE
     return HTTP_FAILURE

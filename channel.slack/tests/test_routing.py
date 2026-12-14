@@ -60,6 +60,19 @@ class EventTests(unittest.TestCase):
         self.assertEqual(admitted.text, "a < b && c > d")
         self.assertEqual(admitted.message_id, ts(self.now))
 
+    def test_message_older_than_100_seconds_is_refused_before_core_rechecks_it(self):
+        # Core refuses evidence older than 120 seconds when it checks again slightly later.
+        live_at = self.now - timedelta(minutes=10)
+        admit_event(
+            dm_event(ts(self.now - timedelta(seconds=90))), route=ROUTE, live_at=live_at,
+            now=self.now,
+        )
+        with self.assertRaises(InvalidEvidence):
+            admit_event(
+                dm_event(ts(self.now - timedelta(seconds=110))), route=ROUTE, live_at=live_at,
+                now=self.now,
+            )
+
     def test_every_other_event_shape_is_rejected(self):
         old, early = self.now - timedelta(minutes=5), self.live_at - timedelta(seconds=1)
         for payload in (

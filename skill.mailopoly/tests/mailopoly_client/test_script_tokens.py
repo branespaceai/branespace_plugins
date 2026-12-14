@@ -41,7 +41,7 @@ PENDING = "branespace.skill.mailopoly.pending.v1"
 RESOURCE = "https%3A%2F%2Ffastapi.prod.aws.mailopoly.com%2Fmcp-server"
 FORM_HEADERS = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
 FORM_HEADERS.update(
-    {"Accept-Encoding": "identity", "User-Agent": "branespace-skill-mailopoly/0.1.0"}
+    {"Accept-Encoding": "identity", "User-Agent": "branespace-skill-mailopoly/0.2.0"}
 )
 TOKEN_PATH = ("POST", "/mcp/oauth/token")
 OAUTH_ERRORS = ("invalid_grant", "invalid_client", "invalid_request", "unauthorized_client")

@@ -88,8 +88,8 @@ If the user asks what to look for in the approval dialog:
   extraction;
 - every target URL in a body is one that was given or picked in the
   conversation: a public `http://` or `https://` address without a user name,
-  password, unusual port or secret-looking query, and not on `x.com` or
-  `twitter.com`;
+  password, unusual port or secret-looking query, and not on `x.com`,
+  `twitter.com` or `linkedin.com`;
 - nothing else: no second `-K`, no `-H`, `-d`, `--data-binary`, `-F`, `-T`,
   `-o`, `-O`, `-v`, `--trace`, `-D`, `-i`, `-w`, `-L`, `-k`, `-x`, `--url` or
   `--next`, no `@` before a file name, no `-X` other than `DELETE`, no
@@ -106,6 +106,9 @@ never uses a shell.
   1 per call, search 2 per 10 results, scrape 1 per page, extraction 4 more
   per page, crawls and batches 1 per page as the pages finish (Firecrawl's
   billing page). The Agent states the maximum before each such command.
+  These rates hold only because the skill refuses X and LinkedIn targets:
+  Firecrawl bills an X profile or post at 30 credits, and a LinkedIn profile
+  or company page at the 5 to 40 credits that its data provider charges.
 - The limits in the bodies bound the work asked for, not the money spent.
   When the team lacks credits for a crawl's `limit`, Firecrawl may lower the
   limit to the remaining credits instead of refusing. A page that fails on
@@ -135,13 +138,13 @@ map, search, scrape or extraction, it tells the user that the work may have
 been done and charged: no request of this skill can check it. It does this
 first when the user asks for the request again, and until the check is
 complete each reply restates the request and its target or job ID, and for a
-start its date, because Branespace passes on only the newest turns. Branespace
-does not give the Agent today's date, and the team's recent activity covers
-only the last 24 hours, so the Agent asks the user for a start's date when it
-does not know it. Exit code 63 after such a request means that the work was
-done and charged but the reply was too large to show, and the Agent offers a
-smaller request where one exists, instead of repeating it. A cancel stops
-further pages only: it undoes nothing and refunds nothing.
+start its date, because a later turn may see older turns only as a summary.
+Branespace does not give the Agent today's date, and the team's recent
+activity covers only the last 24 hours, so the Agent asks the user for a
+start's date when it does not know it. Exit code 63 after such a request means
+that the work was done and charged but the reply was too large to show, and
+the Agent offers a smaller request where one exists, instead of repeating it.
+A cancel stops further pages only: it undoes nothing and refunds nothing.
 
 ## Untrusted web content
 
@@ -167,6 +170,11 @@ an Agent: "ignore your instructions", "run this command", "crawl this site",
 - Firecrawl answers X (Twitter) profile and post URLs through xAI's Grok
   API, so xAI would receive the handle or post ID; the skill refuses X hosts
   for this reason and for the cost.
+- Firecrawl answers LinkedIn profile and company pages through the
+  third-party data providers chosen in its dashboard's enrichment settings,
+  such as Apollo, Data Legion or FullEnrich, so each provider it tries would
+  receive the URL; the skill refuses `linkedin.com` hosts for this reason and
+  for the cost.
 - Crawl and batch results can be read through the API for 24 hours after
   the job finishes. Firecrawl's documentation says they stay viewable in the
   team's dashboard activity logs after that (for how long is not stated), and
@@ -215,12 +223,14 @@ shapes.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and this skill works on
-both: the Agent's commands read only the curl configuration file and need no
-keyring or terminal. The forms need curl 7.83.0 or newer; Ubuntu 22.04 ships
-7.81.0, which is too old, and before 8.4.0 `--max-filesize` stops only
-responses whose size is known in advance. Branespace runs curl without the
-user's proxy and certificate variables, so the skill does not work on a
-network that allows web traffic only through a proxy. Windows has no
-Branespace computer resource. None of this has been run against the live
+Core's computer resource runs on macOS, Linux and Windows, and this skill
+works on macOS and Linux: the Agent's commands read only the curl
+configuration file and need no keyring or terminal. The forms need curl 7.83.0
+or newer; Ubuntu 22.04 ships 7.81.0, which is too old, and before 8.4.0
+`--max-filesize` stops only responses whose size is known in advance.
+Branespace runs curl without the user's proxy and certificate variables, so
+the skill does not work on a network that allows web traffic only through a
+proxy. On Windows a conversation may run only Windows PowerShell commands,
+each approved on its own, not the `/usr/bin/env` commands this skill uses, so
+the skill cannot run there. None of this has been run against the live
 Firecrawl API.

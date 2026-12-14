@@ -326,13 +326,13 @@ check compares the opening of the agreed text: its first 200 characters, or
 all of it when shorter. State in your reply at once, and again in each later
 reply until the check is complete, the send's date (UTC), the mailbox's
 address and `resourceId`, the recipients, and the exact subject and that
-opening, each in its own fenced `text` block as in the review: Branespace
-keeps only the newest turns, so these statements are what a later check
-works from. If you do not know the date, ask the user for it. Every later
-check of that send, in a later turn or before a repeat (SKILL.md, Sending,
-step 6), uses that date, never today's date. If the subject, the recipients
-or the opening are no longer in the conversation, ask the user for them or
-to look in webmail; never take them from a Sent copy.
+opening, each in its own fenced `text` block as in the review: a later turn
+may see older turns only as a summary, so these statements are what a later
+check works from. If you do not know the date, ask the user for it. Every
+later check of that send, in a later turn or before a repeat (SKILL.md,
+Sending, step 6), uses that date, never today's date. If the subject, the
+recipients or the opening are no longer in the conversation, ask the user
+for them or to look in webmail; never take them from a Sent copy.
 
 1. Search `INBOX.Sent` with section 5 and the subject form of SEARCH_BODY:
    `since` the day before the send's date and `subject` the exact agreed

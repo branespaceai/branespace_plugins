@@ -408,7 +408,7 @@ def check_update_text(text: object) -> None:
 
 def _check_review_text(variables: dict) -> None:
     """The names and texts of one change hold at most 3,000 characters together, so that its
-    review fits what Branespace passes on to later turns. The values before, which the review
+    review fits one short reply. The values before, which the review
     adds, are not in the body, so this checks the agreed ones alone; a string that looks like a
     number may be a numbers value, so it does not count."""
     texts = []

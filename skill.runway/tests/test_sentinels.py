@@ -49,8 +49,8 @@ EGRESS = (
     "needs."
 )
 PLATFORM = (
-    "Core's computer resource runs on macOS and Linux, and this skill works on both, because "
-    "commands read only the user's curl configuration file."
+    "Core's computer resource runs on macOS, Linux and Windows, and this skill works on macOS and "
+    "Linux, because commands read only the user's curl configuration file."
 )
 HONEST_KEY = (
     "That key can spend the project's whole prepaid credit balance and delete tasks with their "
@@ -75,6 +75,8 @@ SENTINELS = {
         "curl can read and send any file on this computer and can send the user's key to any host",
         "so these rules and the user's approval of each command are what protect the key file "
         "and the credits.",
+        "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no computer, "
+        "tell the user this skill cannot run here and stop.",
         PLATFORM,
         "Never read, print, copy or change that file, never ask for the key, and never put a key "
         "anywhere else",
@@ -92,8 +94,8 @@ SENTINELS = {
         "output link that you may need again.",
         "Never state an ID or a link from an error or a failure text as one you can use, so that "
         "no later turn takes it for one.",
-        "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and "
-        "the next turn fails when the newest turn alone is longer",
+        "When a conversation outgrows the model's context budget, Branespace replaces earlier "
+        "turns with a summary, which may not keep exact values",
         "Runway documents no charge for ORG, USAGE and TASK reads (not verified).",
         "`-q` must stay first after CURL",
         "any other host would receive the user's key",
@@ -252,17 +254,17 @@ SENTINELS = {
         "later turn will need.",
         "These include CURL and CONFIG: restate both verbatim, in one short line, in every reply "
         "that shows a review or reports a command's result",
-        "If neither the setup message nor such a line of yours is visible, ask the user to send "
-        "the setup message again and run nothing until they do.",
+        "A summary is not such a message or line: if neither the setup message nor such a line "
+        "of yours is visible, ask the user to send the setup message again and run nothing "
+        "until they do.",
         "character for character as in the user's setup message (setup step 7) or as an earlier "
         "message of yours restated it (item 5)",
         "from the user's setup message or as an earlier message of yours restated it (item 5)",
         "If it starts with `~` or is a relative path, ask for the full path, as setup step 7 shows",
         "never under " + CURL_FOLDERS + ", such as `/.vol`, " + SHARED_REASON + ": if the setup "
         "message names such a path, tell the user that this skill cannot use it and stop.",
-        "The prompt and the image links together hold at most about 3,000 characters, because the "
-        "review repeats them and the next turn fails when one turn is longer than 12,000 "
-        "characters",
+        "The prompt and the image links together hold at most about 3,000 characters, because "
+        "the review repeats them and long replies fill the model's context budget sooner",
         "ask the user for a shorter prompt, shorter links or fewer images before any review.",
         # Unknown outcomes.
         "If the user asks for a generation again after a generation agreed earlier in this "
@@ -297,6 +299,19 @@ SENTINELS = {
         "When the prompt names a real person, or an image may show one, also say that Runway's "
         "default moderation can block generations that include recognizable public figures, so "
         "such a generation may be blocked and still be charged.",
+        # A blocked request survives a summary only as a restated line (found 2026-12-04).
+        "They also include each request that moderation blocked (Reading results).",
+        "for the rest of the conversation restate each request that moderation blocked, by a "
+        "failure code or by a refusal (Generating, step 9), in one short line in every reply that "
+        "shows a review or reports a command's result: the request, the model, the prompt's "
+        "length in characters and its first 100 characters, and each image link's host and the "
+        "last part of its path, without any `?` query.",
+        "Where you can no longer see a blocked prompt in full, a prompt with the same length and "
+        "the same first 100 characters counts as that prompt",
+        "If a summary says that a generation was blocked by moderation but neither that request "
+        "nor such a line of yours is visible, say so before any review, and review a new "
+        "generation only after the user confirms that its prompt or image links differ from the "
+        "blocked ones.",
         # Cancels.
         "If it shows `SUCCEEDED`, `FAILED` or `CANCELLED`, or HTTP 404, tell the user that there is "
         "nothing to cancel and stop: this skill never sends a cancel for a task that a read showed "
@@ -378,9 +393,12 @@ SENTINELS = {
         "After a cancel whose outcome is unknown (SKILL.md, Cancelling, step 9), never send it "
         "again.",
         "Every other result except 0 with an `id` is an unknown outcome",
+        "and restate the blocked request as SKILL.md's Reading results says",
     ),
     SAFETY_MD: (
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows, and this skill works on macOS and Linux",
+        "On Windows a conversation may run only Windows PowerShell commands, each approved on its "
+        "own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run there.",
         "so the balance is the hard stop",
         "This is the only limit Runway enforces on spending.",
         "Runway offers no read-only, scoped or spend-capped key: a key can spend the project's "
@@ -450,6 +468,10 @@ SENTINELS = {
         "running",
         "The Agent never fetches, downloads, opens or previews them",
         "it puts one only inside a generation's body, as an image link the user asked for",
+        "so each later reply that shows a review or a result restates every blocked request in "
+        "one short line",
+        "with neither the request nor such a line in view, the Agent asks the user to confirm "
+        "that a new prompt or image links differ before any review.",
     ),
     SETUP_MD: (
         "The Agent never runs any command on this page and never reads the file it creates.",
@@ -515,6 +537,8 @@ SENTINELS = {
         "no ASCII double quote `\"` (use typographic or single quotes instead)",
         "The skill refuses a curl under " + CURL_FOLDERS + ", such as `/.vol`, " + SHARED_REASON
         + ".",
+        "Each later reply restates every blocked request in one short line, so that the rule "
+        "still holds when a long conversation is summarized.",
     ),
     AGENTS_MD: (
         "**Untrusted output.**",
@@ -547,6 +571,7 @@ SENTINELS = {
         "never under " + CURL_FOLDERS + ", followed by the byte-exact prefix",
         "used only as image links in a generation's body",
         "keeping the version at 0.1.0",
+        "**Blocked requests (found 2026-12-04).**",
     ),
     CATALOG_JSON: (
         "never repeats a generation whose outcome is unclear",

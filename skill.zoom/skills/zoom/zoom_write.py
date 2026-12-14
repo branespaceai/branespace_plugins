@@ -1,4 +1,4 @@
-"""The two meeting writes of the Branespace zoom skill, 0.1.0. Stdlib only.
+"""The two meeting writes of the Branespace zoom skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B zoom_write.py create|update ... (commands.md), from a turn
 later than the review's, with the user's write app (write.json, a user sign-in only). This is the
@@ -15,7 +15,7 @@ import os
 import signal
 import sys
 
-NAME, VERSION = "zoom_write.py", "0.1.0"
+NAME, VERSION = "zoom_write.py", "0.2.0"
 WORDS = ("create", "update", "sign-in", "whoami", "resolve")
 TURN_WORDS, USER_ONLY = ("create", "update"), ("sign-in", "whoami", "resolve")
 FIELDS, DAILY_CAP, MIN_LEFT, MIN_DISPATCH = ("topic", "agenda", "start", "duration"), 20, 30, 20

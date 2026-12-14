@@ -211,7 +211,9 @@ class UserTerminalCommandTests(unittest.TestCase):
                 SHARED_SIGN_IN,
                 "`bunfig.toml`",
                 "Node.js 24 or later",
-                "Windows has no Branespace computer resource",
+                "Core's computer resource runs on macOS, Linux and Windows, but on Windows a "
+                "conversation may run only Windows PowerShell commands, each approved on its own, "
+                "not the `/usr/bin/env` commands this skill uses, so the skill cannot run there",
                 "AI Connector",
                 # The vault folder, the files the Bun build loads and the config path, ported from
                 # the Superhuman Mail skill on 2026-10-16.

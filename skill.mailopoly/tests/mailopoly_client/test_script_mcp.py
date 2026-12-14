@@ -36,7 +36,7 @@ WRAPS = {
     "entity": lambda secret: "".join(f"&#{ord(c)};" for c in secret),
 }
 INITIALIZE = b'{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"capabilities":{},'
-INITIALIZE += b'"clientInfo":{"name":"branespace-skill-mailopoly","version":"0.1.0"},'
+INITIALIZE += b'"clientInfo":{"name":"branespace-skill-mailopoly","version":"0.2.0"},'
 INITIALIZE += b'"protocolVersion":"2025-11-25"}}'
 
 

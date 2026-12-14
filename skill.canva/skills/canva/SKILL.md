@@ -41,12 +41,12 @@ skill cannot do it and that they can do it in Canva.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and stop.
-   Core's computer resource runs on macOS and Linux, but mcporter has a
-   standalone build only for macOS, and running its Node.js form from
-   Branespace has not been verified, so this skill is supported only on macOS
-   today.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, but mcporter has a standalone build only for macOS, and running
+   its Node.js form from Branespace has not been verified, so this skill is
+   supported only on macOS today.
 2. **Setup is the user's.** mcporter must already be installed, configured
    and signed in to Canva by the user in their own terminal
    ([setup.md](setup.md)). Never run `mcporter auth`, `mcporter config` or
@@ -89,18 +89,24 @@ skill cannot do it and that they can do it in Canva.
    not earlier mcporter output. Reuse a design, folder, comment or asset ID or
    a continuation token from an earlier turn only if it appears verbatim in an
    earlier message; an export format never carries over (see Export).
-   Otherwise search or list again, which costs another approval. Branespace
-   passes on at most 10 earlier turns within 12,000 characters, newest first,
-   and the next turn fails when the newest turn alone is longer: keep each
+   Otherwise search or list again, which costs another approval. When a
+   conversation outgrows the model's context budget, Branespace replaces
+   earlier turns with a summary, which may not keep exact values: keep each
    reply under about 6,000 characters, show at most 25 designs, folders,
    folder items or comments in one reply and offer the rest, and restate in
    each reply the facts that a later turn will need. These include MCPORTER,
    or the NODE and CLI_JS pair, and CONFIG: restate them verbatim, in one
    short line, in every reply that shows a review or reports a command's
    result, so that later turns still have them when the message that gave them
-   is no longer passed on. If neither that message nor such a line of yours is
-   visible, ask the user for the paths again and run nothing until they do.
-   Never restate export links (Export, step 6).
+   survives only in a summary. A summary is not such a message or line: if
+   neither that message nor such a line of yours is visible, ask the user for
+   the paths again and run nothing until they do. Never restate export links
+   (Export, step 6).
+6. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every export, never "Allow for this request", which would let
+   the identical command, with the same arguments in the same folder, run
+   again without asking until the current prompt finishes. Say so in each
+   review before an export.
 
 ## Command shape
 

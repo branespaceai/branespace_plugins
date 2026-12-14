@@ -314,11 +314,7 @@ SENTINELS = {
         "It has not been run against a live Google account or a real gog binary",
         "Approve once applies to that one command only; Allow for this request also approves the"
         " identical command again, without a dialog, until this prompt finishes.",
-        "Core installs signed packages from a Branespace Registry (Accepted ADR-176), but this"
-        " plugin has not been published to a Registry yet, so for now install it from a local"
-        " copy of this repository",
-        "this plugin has not been published to a Registry yet, so for now it is installed from a"
-        " local folder.",
+        "Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins).",
     ),
     AGENTS_MD: (
         "track the convention shared by all gog skills",
@@ -326,6 +322,7 @@ SENTINELS = {
         "Proposed 2026-11-27 and accepted by the owner on 2026-11-28:",
         "Judgment calls made while implementing it, also accepted by the owner on 2026-11-28:",
         "New in the review fixes of 2026-11-28, proposed 2026-11-28, awaiting owner confirmation:",
+        "On 2026-12-05 the owner decided, for this plugin:",
     ),
 }
 # Core facts that changed after the template was written: per-request approval (2026-11-25)
@@ -348,8 +345,9 @@ _NAMED_TOP_LEVEL = (
 _BYTE_FIGURES = {"8,192", "8,000", "786,432"}
 _RUNS_GOG = re.compile(r"(?:\A|[\s/\\])gog(?:\.exe)?(?=\s|\Z)")
 _ASSIGNS = re.compile(r"\s*(?:export\s+|env\s+)?[A-Za-z_][A-Za-z0-9_]*=")
-# AGENTS.md alone records the removed 12,000-character window as the former reason.
-_CHAR_FIGURES = {"100", "145", "200", "2,000", "6,000", "12,000", "80,000"}
+# AGENTS.md alone records the removed 12,000-character window as the former reason. A review
+# cuts a current value to 100 characters and `...`, 103 in all.
+_CHAR_FIGURES = {"100", "103", "145", "200", "2,000", "6,000", "12,000", "80,000"}
 
 
 _TO_SECOND_PERSON = {
@@ -622,8 +620,12 @@ class SkillShapeTests(unittest.TestCase):
         self.assertIn("`insufficient authentication scopes`", rows["6"])
         self.assertIn("replaced this one", rows["6"])
         self.assertIn("signed in without the writes", rows["6"])
-        for code in ("2", "5", "6", "7"):
+        for code in ("2", "5", "6"):
             self.assertIn("Nothing was", rows[code], code)
+        # gog repeats a request after a Google 5xx, so a later 429 can follow a stored write
+        # (found 2026-12-04).
+        self.assertIn("Writes: the outcome is uncertain", rows["7"])
+        self.assertIn("check as in row 8", rows["7"])
         keyring = rows["1, stderr says `keyring connection timed out`"]
         self.assertIn(f"`{CHECK_LINE}`", keyring)
         self.assertIn("for every such dialog", keyring)
@@ -641,8 +643,13 @@ class SkillShapeTests(unittest.TestCase):
             self.assertIn("check as in row 8", rows[key], key)
         writing = normalized(section(read_text(SKILL_MD), "## Writing values"))
         for phrase in (
-            "A timeout, exit code 1 or 8, or output without `updatedRange` is an uncertain outcome",
+            "A timeout, exit code 1, 7 or 8, or output without `updatedRange` is an uncertain"
+            " outcome",
             "So is an agreed write whose result no later reply of yours reports",
+            "gog itself repeats a request once after a Google server error (HTTP 5xx), so even a"
+            " successful append can have added the rows twice: after an append, tell the user"
+            " how many rows should be new and ask them to check that the end of the table does"
+            " not hold them twice.",
             "For an update, check by reading the same RANGE once",
             "append again only if the user, after checking, asks for it again",
             "State in your reply at once, and again in each later reply until the check is"
@@ -711,6 +718,7 @@ class RequestTests(unittest.TestCase):
         )
         requests = requests_in(COMMANDS_MD)
         paths = [classify(request["arguments"]) for request in requests]
+        # Section 6 shows the snapshot, a read of exactly the range, right before its update.
         self.assertEqual(
             paths,
             ["version"]
@@ -718,13 +726,14 @@ class RequestTests(unittest.TestCase):
             + ["sheets.metadata"]
             + ["sheets.get"] * 2
             + ["sheets.append"] * 2
-            + ["sheets.update"] * 2,
+            + ["sheets.update", "sheets.get", "sheets.update"],
         )
         self.assertEqual(requests[2]["arguments"][-1], "--page=PAGE_TOKEN")
         self.assertIn(RECENT_QUERY, requests[1]["arguments"])
         self.assertIn(BOB_QUERY, requests[4]["arguments"])
-        for request in requests[8:]:
-            self.assertEqual(request["arguments"][-1], RAW_INPUT)
+        for request, path in zip(requests, paths, strict=True):
+            if path in WRITE_COMMANDS:
+                self.assertEqual(request["arguments"][-1], RAW_INPUT)
 
     def test_no_request_uses_a_shell(self) -> None:
         self.assertEqual(requests_in(SKILL_MD), [])

@@ -24,7 +24,7 @@ REAL_CONTEXT = ssl.create_default_context
 HEADERS = {
     "Accept": "image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/octet-stream",
     "Accept-Encoding": "identity",
-    "User-Agent": "branespace-skill-higgsfield/0.1.0",
+    "User-Agent": "branespace-skill-higgsfield/0.2.0",
 }
 # PROTO/public_check.py's 40 vectors in its order, with public() as public_check_py39.txt prints.
 VECTORS = [("8.8.8.8", True), ("1.1.1.1", True), ("13.32.0.1", True), ("10.0.0.1", False)]

@@ -15,7 +15,7 @@ import urllib.parse
 MAX_MESSAGE_BYTES = 1_048_576
 _GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _MAX_HANDSHAKE_BYTES = 16_384
-_USER_AGENT = "Branespace-Slack-Channel/0.3"
+_USER_AGENT = "Branespace-Slack-Channel/0.4"
 
 
 class WebSocketClosed(RuntimeError):

@@ -56,7 +56,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_identity_and_skill_only_shape(self) -> None:
         identity = {key: self.manifest[key] for key in ("id", "name", "version", "type")}
-        expected = {"id": S.PLUGIN_ID, "name": S.DISPLAY_NAME, "version": "0.1.0", "type": "skill"}
+        expected = {"id": S.PLUGIN_ID, "name": S.DISPLAY_NAME, "version": "0.2.0", "type": "skill"}
         self.assertEqual(identity, expected)
         self.assertTrue(is_skill_only_manifest(self.manifest))
         self.assertEqual((self.manifest["entrypoints"], self.manifest["settings_schema"]), ({}, {}))
@@ -64,7 +64,7 @@ class ManifestTests(unittest.TestCase):
         for field in ("brane_types", "relation_types", "event_types", "projections", "streams"):
             self.assertEqual(self.manifest[field], [], field)
         self.assertEqual(self.manifest["migrations"], [])
-        self.assertIn('version = "0.1.0"', (ROOT / "pyproject.toml").read_text(encoding="ascii"))
+        self.assertIn('version = "0.2.0"', (ROOT / "pyproject.toml").read_text(encoding="ascii"))
         self.assertIn('name = "branespace-skill-higgsfield"', read_text(ROOT / "pyproject.toml"))
 
     def test_skill_declaration_and_runtime_artifacts(self) -> None:
@@ -119,17 +119,20 @@ class CatalogTests(unittest.TestCase):
     def test_summary_and_description_are_the_designed_texts(self) -> None:
         self.assertEqual(self.raw["summary"], S.SUMMARY)
         self.assertEqual(self.description, S.CATALOG_DESCRIPTION)
-        self.assertEqual(len(self.description.encode("ascii")), 3749)
+        self.assertEqual(len(self.description.encode("ascii")), 3717)
         places = [self.description.index(sentence) for sentence in S.SENTENCES]
         self.assertEqual(places, sorted(places), "P1 to P9 in order")
         self.assertTrue(self.description.endswith(S.P9))
 
     def test_release_status_is_one_sentence_in_one_place(self) -> None:
-        for text in (self.description, read_text(S.README_MD)):
-            text = normalized(text)
-            self.assertEqual(text.count(S.P8), 1)
-            self.assertEqual(text.count("Release status"), 1)
-            self.assertEqual(text.count("Registry"), S.P8.count("Registry"))
+        # Since the owner's catalog rewrite of 2026-11-30 the README's install sentence is the
+        # one place that names the Registry; the catalog names it nowhere.
+        readme = normalized(read_text(S.README_MD))
+        self.assertEqual(readme.count(S.P8), 1)
+        self.assertEqual(readme.count("Registry"), S.P8.count("Registry"))
+        for text in (self.description, readme):
+            self.assertNotIn("Release status", text)
+        self.assertNotIn("Registry", self.description)
         for path in (S.SKILL_MD, S.COMMANDS_MD, S.SAFETY_MD, S.SETUP_MD):
             self.assertNotIn("Registry", read_text(path), path.name)
         self.assertNotIn(S.P8, normalized(read_text(S.AGENTS_MD)))

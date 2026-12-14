@@ -149,7 +149,9 @@ SENTINELS = {
         "The commands use no network, but everything they print is sent to the Agent's selected "
         "model provider",
         "The Web Shell approval dialog does not say so",
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows",
+        "On Windows a conversation may run only Windows PowerShell commands, each approved on its "
+        "own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run there.",
         "Neither has been tried.",
         "None of the commands has been run through Branespace or against a real vault.",
     ),
@@ -180,8 +182,7 @@ SENTINELS = {
         *REPEATS,
         "a path from an earlier turn is listed again first",
         "which keeps that window short but does not close it",
-        "this plugin has not been published to a Registry yet, so for now it is installed from a "
-        "local folder",
+        "Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins).",
         "The test suite itself never runs the commands.",
     ),
     AGENTS_MD: (

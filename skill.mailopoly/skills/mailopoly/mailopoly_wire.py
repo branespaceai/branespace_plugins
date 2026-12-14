@@ -19,7 +19,7 @@ import socket
 import ssl
 import urllib.parse
 
-VERSION, HOST = "0.1.0", "fastapi.prod.aws.mailopoly.com"
+VERSION, HOST = "0.2.0", "fastapi.prod.aws.mailopoly.com"
 ORIGIN = "https://fastapi.prod.aws.mailopoly.com"
 ENDPOINT = "https://fastapi.prod.aws.mailopoly.com/mcp-server/"
 RESOURCE = "https://fastapi.prod.aws.mailopoly.com/mcp-server"
@@ -30,8 +30,8 @@ REGISTER = "https://fastapi.prod.aws.mailopoly.com/mcp/oauth/register"
 REDIRECT = "http://127.0.0.1:41735/callback"
 SCOPES, ALLOWED_SCOPES, EXCESS = "read write", ("read", "write"), ("send", "openid", "email")
 USER_AGENT, CLIENT_INFO = (
-    "branespace-skill-mailopoly/0.1.0",
-    {"name": "branespace-skill-mailopoly", "version": "0.1.0"},
+    "branespace-skill-mailopoly/0.2.0",
+    {"name": "branespace-skill-mailopoly", "version": "0.2.0"},
 )
 OFFERED, ACCEPTED = "2025-11-25", ("2025-11-25", "2025-06-18")
 # The fixed routes on ORIGIN (7.1); each script admits only a subset.

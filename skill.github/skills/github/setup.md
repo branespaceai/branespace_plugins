@@ -13,8 +13,10 @@ commands themselves. The plugin's README has the same steps in more detail.
   repository as described at
   <https://github.com/cli/cli/blob/trunk/docs/install_linux.md>.
   Distribution packages can be older.
-- Windows has no Branespace computer resource, so the skill cannot run
-  there.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there.
 
 Then check it:
 
@@ -153,4 +155,10 @@ line or `GH_TOKEN` suggestion in gh's error message.
   access.
 - Remove gh's stored sign-in: `gh auth logout --hostname github.com`. This
   does not revoke the token, and if gh holds two or more accounts for
-  github.com, it leaves that account's token in the keyring.
+  github.com, it leaves that account's token in the keyring. If gh stays
+  signed in to one other host, such as a GitHub Enterprise one, that host
+  becomes gh's default. The skill's commands name github.com, so they go to
+  GitHub.com without a token, where they fail or read only public data. The
+  one exception is listing an owner's repositories, which gh always sends
+  to its default host; the skill stops when that list shows links to
+  another host.

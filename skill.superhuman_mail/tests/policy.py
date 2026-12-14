@@ -329,7 +329,7 @@ def check_subject(value: object) -> None:
 
 
 def check_body(value: object) -> None:
-    """A draft's body: 1 to 3,000 characters of plain text, line breaks allowed, no `<`, never
+    """A draft's body: 1 to 5,000 characters of plain text, line breaks allowed, no `<`, never
     three spaces or three line breaks in a row. It is the last key, so a quote inside it could
     only look like a key that the draft does not have."""
     if value == "BODY":

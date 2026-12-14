@@ -271,10 +271,7 @@ user's messages, and Branespace can start a later turn without the user
 answering (a message typed while a turn runs is sent when it ends, and a
 scheduled prompt can run in the same conversation). With every line
 at its longest the agreement is about 4,700 characters with a 2,000-character
-prompt and about 8,700 with a prompt made only of backticks. Branespace
-starts the next turn only while the user's message and the agreement
-together stay under 12,000 characters, so the user's message should stay
-under about 7,300 characters, or 3,300 in the backtick case.
+prompt and about 8,700 with a prompt made only of backticks.
 
 ## 4. Generate the agreed request
 
@@ -538,7 +535,7 @@ receipt is saved. A refusal by the prefix checks prints only the result
 line.
 
 ```text
-{"event":"script","name":"hf_write.py","version":"0.1.0","sha256":{"hf_model.py":"...","hf_profiles.py":"...","hf_rest.py":"...","hf_results.py":"...","hf_review.py":"...","hf_store.py":"...","hf_terminal.py":"...","hf_wire.py":"...","hf_write.py":"...","os_vault.py":"..."}}
+{"event":"script","name":"hf_write.py","version":"0.2.0","sha256":{"hf_model.py":"...","hf_profiles.py":"...","hf_rest.py":"...","hf_results.py":"...","hf_review.py":"...","hf_store.py":"...","hf_terminal.py":"...","hf_wire.py":"...","hf_write.py":"...","os_vault.py":"..."}}
 {"event":"claimed","receipt":"0123456789abcdef"}
 {"schema":"branespace.skill.higgsfield.result.v1","command":"generate","status":"ok","exit":0,"calls":[...],"untrusted":true,"data":{...},"truncated":false}
 {"schema":"branespace.skill.higgsfield.result.v1","command":"generate","status":"error","exit":10,"calls":[...],"untrusted":false,"error":{"code":"...","message":"..."},"truncated":false}
