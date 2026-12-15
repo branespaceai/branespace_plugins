@@ -392,6 +392,48 @@ class OllamaFunctionToolTests(unittest.TestCase):
             self.assertTrue(all(not call["url"].endswith("/chat") for call in calls))
             self.assertNotIn("Find notes", json.dumps(calls))
 
+    def test_undeclared_local_tool_model_requires_the_exact_prepared_request(self):
+        from branespace.app.services.governance.connection_context.native_model import (
+            NativeModelRequestCustody,
+        )
+        from ollama_provider.protocol import prepare_model_request
+
+        model = "qwen3.8:27b"
+        payload = request_payload()
+        payload["model"]["requested_model_id"] = model
+        tags = {"models": [tag_model(model, DIGEST_A)]}
+        details = show_model(capabilities=["completion", "tools"])
+        ctx = FakeOllamaContext(settings={"num_ctx": 4096})
+        with (
+            patch("ollama_provider.runtime._get_ollama_json", return_value=tags),
+            patch("ollama_provider.runtime._post_ollama_json", return_value=details),
+        ):
+            prepared = prepare_model_request(FakeModelInferRequest(payload), ctx)
+        custody = NativeModelRequestCustody(prepared)
+        ctx.model_request_prepared = True
+        ctx.consume_prepared_model_request = custody.consume
+        response = native_response(calls=[native_call()]) | {"model": model}
+        result, calls, _ = self.invoke(payload, response, tags=tags, details=details, context=ctx)
+        self.assertTrue(custody.consumed)
+        self.assertEqual(result["response_kind"], "tool_proposal")
+        self.assertEqual(
+            [call["url"].rsplit("/", 1)[1] for call in calls], ["tags", "show", "tags", "chat"]
+        )
+        self.assertEqual(calls[-1]["body"]["model"], model)
+        result, calls, _ = self.invoke(payload, response, tags=tags, context=ctx)
+        self.assertIsInstance(result, CapabilityProviderFailure)
+        self.assertFalse(any(call["url"].endswith("/chat") for call in calls))
+
+    def test_prepared_tool_request_still_refuses_cloud_and_wildcard_ids(self):
+        ctx = FakeOllamaContext(settings={})
+        ctx.model_request_prepared = True
+        for model in ("*", "qwen3.8:*", "qwen3.8:cloud", "qwen3.8:27b-cloud"):
+            payload = request_payload()
+            payload["model"]["requested_model_id"] = model
+            result, calls, _ = self.invoke(payload, {}, context=ctx)
+            self.assertEqual(result.code, CapabilityProviderFailureCode.REQUEST_REJECTED)
+            self.assertEqual((calls, ctx.requested_connection_type_ids), ([], []))
+
     def test_explicit_chat_http_error_returns_one_closed_failure(self):
         details = show_model(capabilities=["completion", "tools"])
         with (

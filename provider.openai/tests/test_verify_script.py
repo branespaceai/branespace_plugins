@@ -158,7 +158,7 @@ class VerifyScriptTests(unittest.TestCase):
 
         self.assertEqual(selected, expected_ruff.resolve(strict=False))
         self.assertTrue(os.path.isabs(selected))
-        self.assertEqual(verify.EXPECTED_TEST_COUNT, 197)
+        self.assertEqual(verify.EXPECTED_TEST_COUNT, 200)
 
         def execute_test_result_fence(tests_run: int, **outcomes: int) -> None:
             result = mock.Mock(testsRun=tests_run)

@@ -102,10 +102,12 @@ class OpenAIImageGenerationTests(unittest.TestCase):
             {
                 "model": "gpt-5.6-terra",
                 "input": "Create a quiet retro-computing portrait.",
+                "instructions": "Use the image generation tool once to create one image from the description.",
                 "store": False,
                 "tools": [
                     {
                         "type": "image_generation",
+                        "action": "generate",
                         "output_format": "webp",
                         "output_compression": 75,
                         "size": "1024x1024",
@@ -223,23 +225,27 @@ class OpenAIImageGenerationTests(unittest.TestCase):
         cases = {
             "image.png": {
                 "type": "image_generation",
+                "action": "generate",
                 "output_format": "png",
                 "size": "1024x1024",
             },
             "image.jpg": {
                 "type": "image_generation",
+                "action": "generate",
                 "output_format": "jpeg",
                 "output_compression": 75,
                 "size": "1024x1024",
             },
             "image.jpeg": {
                 "type": "image_generation",
+                "action": "generate",
                 "output_format": "jpeg",
                 "output_compression": 75,
                 "size": "1024x1024",
             },
             "image.webp": {
                 "type": "image_generation",
+                "action": "generate",
                 "output_format": "webp",
                 "output_compression": 75,
                 "size": "1024x1024",
@@ -297,6 +303,39 @@ class OpenAIImageGenerationTests(unittest.TestCase):
                     request=request,
                 )
 
+    def test_only_one_completed_image_with_distinct_empty_failed_calls_is_usable(self):
+        image = dict(image_provider_response()["output"][0], id="ig_image")
+        failed = dict(image, id="ig_other", status="failed", result=None)
+        request = ImageGenerationRequest.from_payload(image_request())
+
+        def translate(*calls):
+            return openai_responses_tools.image_generation_response_payload(
+                {"status": "completed", "output": list(calls)}, request=request
+            )
+
+        for calls in ((image, failed), (failed, image)):
+            self.assertEqual(translate(*calls), translate(image))
+        for other in (
+            image,
+            dict(image, id="ig_2"),
+            dict(failed, id=image["id"]),
+            dict(failed, id=None),
+            dict(failed, id=image["id"] + " "),
+            dict(failed, id="a" * 257),
+            dict(failed, refusal="private"),
+            {"type": "message", "error": {"message": "private"}},
+            {"type": "refusal"},
+            dict(failed, result=image["result"]),
+            dict(failed, result=""),
+            dict(failed, status="generating"),
+            dict(failed, error={"code": "moderation_blocked"}),
+            dict(failed, status="unexpected"),
+            {"type": "message", "content": [{"type": "refusal"}]},
+            {k: v for k, v in failed.items() if k != "result"},
+        ):
+            with self.assertRaises(openai_responses_tools.OpenAINativeToolTranslationError):
+                translate(image, other)
+
     def test_image_failures_are_sanitized_and_content_free(self) -> None:
         def fail_transport(*args, **kwargs):
             del args, kwargs
@@ -315,3 +354,82 @@ class OpenAIImageGenerationTests(unittest.TestCase):
         self.assertIs(result.code, CapabilityProviderFailureCode.RATE_OR_QUOTA_LIMITED)
         self.assertNotIn("private image prompt marker", repr(result))
         self.assertNotIn(NON_SECRET_TEST_VALUE, repr(result))
+
+    def test_image_diagnostics_are_closed_and_never_resubmit(self):
+        failed = stream_event({"type": "response.failed", "response": {"error": "private text"}})
+        incomplete = stream_event(
+            {"type": "response.incomplete", "response": {"status": "incomplete"}}
+        )
+
+        def response(*items):
+            return stream_event(
+                {
+                    "type": "response.completed",
+                    "response": {"status": "completed", "output": list(items)},
+                }
+            )
+
+        call = {"type": "image_generation_call", "status": "failed", "result": None}
+        error = {"code": "moderation_blocked", "message": "private text"}
+        refusal = {"type": "message", "content": [{"type": "refusal", "refusal": "private text"}]}
+        bad = stream_event(
+            {"type": "response.completed", "response": image_provider_response(b"private")}
+        )
+        good = dict(image_provider_response()["output"][0], id="ig_image")
+        duplicate = response(good, dict(call, id="ig_other")).replace(
+            b'"result": null', b'"result": "private", "result": null'
+        )
+        self.assertIn(b"private", duplicate)
+        for chunk, reason in (
+            (duplicate, "stream reason=invalid_stream"),
+            (failed, "stream reason=provider_reported_failure"),
+            (incomplete, "translation reason=response_not_completed"),
+            (response(), "translation reason=missing_image_call"),
+            (response(refusal), "translation reason=image_refused"),
+            (response(call), "translation reason=image_call_failed"),
+            (response(dict(call, error=error)), "translation reason=image_moderated"),
+            (
+                response(dict(call, error={"code": "private"})),
+                "translation reason=image_call_error",
+            ),
+            (
+                response(dict(call, status="in_progress")),
+                "translation reason=image_call_unfinished",
+            ),
+            (response(dict(call, status="private")), "translation reason=image_status_invalid"),
+            (response(dict(call, status="completed")), "translation reason=missing_image_result"),
+            (
+                response(dict(call, status="completed"), dict(call, status="completed")),
+                "translation reason=multiple_images",
+            ),
+            (bad, "translation reason=invalid_image"),
+            (b"data: {private}\n\n", "stream reason=invalid_stream"),
+            (b"", "stream reason=missing_terminal_response"),
+        ):
+
+            def send(*args, on_chunk, data=chunk, **kwargs):
+                try:
+                    if data:
+                        on_chunk(data)
+                except Exception as error:
+                    raise openai_provider.OpenAIHttpTransportError("provider_failed") from error
+
+            with (
+                self.subTest(reason=reason),
+                patch.object(
+                    openai_provider, "_run_openai_http_transport_process", side_effect=send
+                ) as transport,
+                self.assertLogs("openai_responses_tools", "WARNING") as logs,
+            ):
+                result = openai_provider.handle_image_generate(
+                    SimpleNamespace(
+                        payload=image_request(prompt="private prompt"), invocation_id="private"
+                    ),
+                    ProviderOperationContext(),
+                )
+            transport.assert_called_once()
+            self.assertIs(result.code, CapabilityProviderFailureCode.PROVIDER_FAILED)
+            self.assertEqual(
+                [r.getMessage() for r in logs.records],
+                ["openai_image_generation_failure invocation=unavailable stage=" + reason],
+            )

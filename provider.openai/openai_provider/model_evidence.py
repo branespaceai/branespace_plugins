@@ -67,10 +67,35 @@ def reasoning_options(model_id: str, effort: str | None) -> dict:
     return {}
 
 
-def connected_response_ids(requested: str, *, contextual: bool) -> tuple[str, ...]:
+def can_try_unlisted(model_id: str) -> bool:
+    # Preserve the adapter's endpoint exclusions. A family name alone
+    # cannot prove chat or tool support for a newly released model.
+    return (
+        bool(model_id)
+        and "*" not in model_id
+        and not model_id.startswith(
+            (
+                "gpt-image-",
+                "gpt-audio-",
+                "gpt-realtime-",
+                "gpt-4o-audio-",
+                "gpt-4o-realtime-",
+                "gpt-4o-transcribe",
+                "gpt-4o-mini-transcribe",
+                "gpt-4o-mini-tts",
+            )
+        )
+    )
+
+
+def connected_response_ids(
+    requested: str, *, contextual: bool, prepared: bool = False
+) -> tuple[str, ...]:
     entry = model_cards().get(requested)
     if entry is None:
-        return ()
+        # Core prepares one-use checks and reviewed runs. Never advertise an
+        # unlisted model or infer a snapshot alias from its name.
+        return (requested,) if prepared and can_try_unlisted(requested) else ()
     model, facts = entry
     if (
         not facts["responses"]

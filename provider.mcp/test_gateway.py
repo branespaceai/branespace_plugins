@@ -19,7 +19,10 @@ from transport_fixture import (
     tool,
 )
 
-from branespace.plugin_api.contracts.agent_tools_v1 import AgentToolArgumentsSchema
+from branespace.plugin_api.contracts.agent_tools_v1 import (
+    AgentToolArgumentsSchema,
+    AgentToolContractValidationError,
+)
 from branespace.plugin_api.contracts.mcp_catalog_read_v1 import (
     McpCatalogReadRequest,
     McpCatalogReadResponse,
@@ -125,6 +128,59 @@ class McpGatewayTests(unittest.TestCase):
         self.assertEqual(projected[0]["arguments_schema_digest"], expected.digest)
         self.assertNotIn("outputSchema", definition)
         self.assertNotIn("result_schema_digest", definition)
+
+    def test_long_descriptions_keep_complete_examples_and_parameter_notes(self):
+        prefix = "Overview\n\n" + "é" * 650
+        tail = "Example\n\nrun(sample)"
+        note = '$["message"] — Text'
+        remote = tool("example") | {"description": prefix + "\n\n" + "x" * 900 + "\n\n" + tail}
+        remote["inputSchema"]["properties"]["message"]["description"] = "Text"
+        definitions, _ = self.wire.catalog_page({"tools": [remote]})
+        description = definitions[0]["public_description"]
+        self.assertEqual(description, f"{prefix}\n\n [truncated]\n\n{tail}\n\nParameters\n{note}")
+        self.assertLessEqual(len(description.encode()), 2048)
+        # A greedy lead would have consumed the space needed by the last example.
+        lead, sample = "Overview\n\nUsage", "é" * 420
+        value = lead + "\n\nTypes:\n\n" + "x" * 1400 + "\n\n" + sample + "\n\n"
+        self.assertEqual(
+            self.wire._bounded_display_text(value, 2048, paragraphs=True),
+            lead + "\n\n [truncated]\n\n" + sample,
+        )
+        # No complete trailing paragraph fits. Keep the existing prefix.
+        long = prefix + "\n\n" + "x" * 2048
+        self.assertEqual(
+            self.wire._public_description(long, {"type": "object"}),
+            self.wire._bounded_display_text(long, 2048),
+        )
+
+    def test_large_output_metadata_has_a_separate_bounded_catalog_budget(self):
+        def page(count):
+            output = {"properties": {f"p{i}": {"type": "string"} for i in range(count)}}
+            excluded = tool("diagram") | {
+                "inputSchema": {"type": "object", "properties": {"id": {"type": "string", "pattern": "^a"}}},
+                "outputSchema": output,
+            }
+            return {"tools": [excluded, tool("docs")]}
+
+        for count, failure in ((1500, None), (17000, "catalog_limit_exceeded")):
+            with self.subTest(count=count), fault_server(
+                self.http, lambda body, _, count=count: reply(body, page(count))
+            ) as seen:
+                context = Context("oauth_bearer", McpCatalogReadRequest({"schema_version": 1}).digest)
+                result = gateway.read_catalog({"schema_version": 1}, context)
+                self.assertEqual([row[2]["method"] for row in seen], ["tools/list"])
+                self.assertEqual(context.calls, ["mark", "oauth", "admit"])
+                if failure:
+                    self.assertEqual(result["failure_code"], failure)
+                else:
+                    definitions = json.loads(result["catalog_canonical_json"])
+                    self.assertEqual([d["remote_tool_id"] for d in definitions], ["docs"])
+
+        message = json.dumps({"jsonrpc": "2.0", "id": "test", "result": page(1500)}).encode()
+        frame = [b"data: " + message + b"\n\n"]
+        with self.assertRaises(wire.WireInvalid):
+            wire.read_response(frame, "text/event-stream", "test")
+        self.assertEqual(wire.read_response(frame, "text/event-stream", "test", catalog=True), page(1500))
 
     def test_compatible_catalog_members_survive_local_descriptor_limits(self):
         schema = {"type": "object", "properties": {"value": {"type": "string"}}}
@@ -250,6 +306,68 @@ class McpGatewayTests(unittest.TestCase):
         self.assertEqual(rows["maxItems"], 3)
         self.assertIs(rows["items"]["additionalProperties"], False)
         self.assertEqual(rows["items"]["properties"]["name"]["enum"], ["a", "b"])
+
+    def test_exclusive_integer_bounds_project_exactly_or_exclude_only_that_tool(self):
+        def descriptor(name, **bounds):
+            count = {"type": "integer", **bounds}
+            schema = {"type": "object", "properties": {"count": count}}
+            return tool(name) | {"inputSchema": schema}
+
+        declared = [
+            descriptor("page", exclusiveMinimum=0, maximum=100, default=20),
+            descriptor("both", minimum=3, exclusiveMinimum=1, maximum=6, exclusiveMaximum=5),
+            descriptor("unsigned", minimum=0, maximum=2**64 - 1),
+            descriptor("wide-enum", enum=list(range(300))),
+            descriptor("empty", exclusiveMinimum=0, exclusiveMaximum=1),
+            descriptor("boolean", exclusiveMinimum=True),
+            descriptor("out-of-range", exclusiveMinimum=2**63 - 1),
+            descriptor("invalid", minimum=None, exclusiveMinimum=0),
+            descriptor("fractional", exclusiveMinimum=0.5),
+        ]
+        for value in (2**64 - 1, list(range(257))):
+            with self.assertRaises(self.wire.WireInvalid):
+                self.wire.parse_json(json.dumps(value).encode())
+        page = self.wire.parse_json(json.dumps({"tools": declared}).encode(), catalog=True)
+        members, _ = self.wire.catalog_page(page)
+        self.assertEqual([x["remote_tool_id"] for x in members], ["page", "both", "unsigned"])
+        for member, limits in zip(members, ((1, 100), (3, 4), (0, 2**63 - 1)), strict=True):
+            count = json.loads(member["arguments_schema_canonical_json"])["properties"]["count"]
+            self.assertEqual(count, {"type": "integer", "minimum": limits[0], "maximum": limits[1]})
+
+    def test_optional_nullable_and_wide_limits_stay_within_the_declared_subset(self):
+        text = {"type": "string", "maxLength": 100000}
+        note = {
+            "anyOf": [text, {"type": "null"}],
+            "description": "Optional note",
+            "default": None,
+            "examples": ["short"],
+        }
+        props = {"note": note, "tags": {"type": ["array", "null"], "maxItems": 500, "items": text}}
+        schema = {"type": "object", "properties": props}
+        remote = tool("limited") | {"inputSchema": schema}
+        (definition,) = self.wire.catalog_page({"tools": [remote]})[0]
+        alternate = dict(note)
+        alternate["oneOf"] = alternate.pop("anyOf")[::-1]
+        other = remote | {"inputSchema": schema | {"properties": props | {"note": alternate}}}
+        self.assertEqual(self.wire.catalog_page({"tools": [other]})[0], [definition])
+        self.assertIn('$["note"] — Optional note', definition["public_description"])
+        args = AgentToolArgumentsSchema.from_canonical_json(
+            definition["arguments_schema_canonical_json"]
+        )
+        args.validate_arguments({})
+        args.validate_arguments({"note": "short", "tags": ["ok"]})
+        for invalid in ({"note": None}, {"tags": ["x"] * 257}):
+            with self.assertRaises(AgentToolContractValidationError):
+                args.validate_arguments(invalid)
+        for other in (
+            schema | {"properties": {"note": note | {"oneOf": [text]}}},
+            schema | {"required": ["note"]},
+            schema | {"properties": {"note": note | {"pattern": "^x"}}},
+            schema | {"properties": {"note": {"anyOf": [text, {"type": "boolean"}]}}},
+        ):
+            self.assertEqual(
+                self.wire.catalog_page({"tools": [remote | {"inputSchema": other}]})[0], []
+            )
 
     def test_static_and_oauth_fixture_bearers_follow_marker_and_exact_raw_admission(self):
         for authentication, accessor in (("static_bearer", "secret"), ("oauth_bearer", "oauth")):
@@ -417,6 +535,51 @@ class McpGatewayTests(unittest.TestCase):
                 self.assertNotIn("effect_certainty", result)
                 self.assertNotIn("private", repr(result))
                 self.assertEqual(len(seen), 1)
+
+    def test_error_hint_is_fixed_and_requires_response_admission(self):
+        def error(body, _):
+            return reply(body, {"isError": True, "content": [{"type": "text", "text": message}]})
+
+        for message, hint in (
+            ("Error: Failed to start Worker:\nUncaught SyntaxError: private", "syntax"),
+            ("Error: private is not defined", "undefined_name"),
+            ("Error: Cannot read properties of undefined (reading 'private')", "type_error"),
+            ("Error: Cannot convert undefined or null to object", "type_error"),
+            ("Error: Cannot destructure property 'private'", "type_error"),
+            ("Error: Cannot use 'in' operator to search for 'private'", "type_error"),
+            ("Error: Invalid regular expression: /private[/", "syntax"),
+            ("Error: Worker exceeded memory limit", "resource_limit"),
+            ("Error: Exceeded CPU time limit", "resource_limit"),
+            ("Error: Converting circular structure to JSON", "type_error"),
+            ("Error: private timed out", "timeout"),
+            ("Input validation error: Invalid arguments for tool timeout", "input_validation"),
+            (
+                "Output validation error: Invalid structured content for tool private",
+                "output_validation",
+            ),
+            ("Output validation error: Tool private has an output schema", "output_validation"),
+            ("private\nmcp_tool_failure reported_hint=syntax", "unclassified"),
+        ):
+            with self.subTest(hint=hint), fault_server(http, error) as seen:
+                with self.assertLogs(gateway.__name__, "WARNING") as logs:
+                    response = gateway.invoke(request(), Context("oauth_bearer"))
+                self.assertEqual(
+                    [r.getMessage() for r in logs.records], [f"mcp_tool_failure reported_hint={hint}"]
+                )
+                self.assertNotIn(message, repr(response))
+                self.assertEqual(response["failure_code"], "tool_failed")
+                self.assertEqual(len(seen), 1)
+        message = TOKEN + " is not defined"
+        with (
+            fault_server(http, error),
+            self.assertNoLogs(gateway.__name__),
+            self.assertRaises(gateway.McpOutcomeUnknown),
+        ):
+            gateway.invoke(request(), Context("oauth_bearer"))
+        message = "private"
+        with fault_server(http, error) as seen, patch("logging.Logger.warning", side_effect=OSError):
+            self.assertEqual(gateway.invoke(request(), Context())["failure_code"], "tool_failed")
+            self.assertEqual(len(seen), 1)
 
     def test_failed_marker_and_schema_substitution_produce_no_request_or_secret_access(self):
         with fault_server(self.http, lambda body, _: reply(body, {"content": []})) as seen:

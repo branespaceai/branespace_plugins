@@ -170,7 +170,8 @@ def _resolve(host, port, budget):
             raise TransportRejected
         addresses.append(address)
     budget.remaining()
-    return tuple(sorted(set(addresses)))
+    # Keep the resolver's route preference, including the preferred IP family.
+    return tuple(dict.fromkeys(addresses))
 
 
 def prepare_endpoint(value, budget):
@@ -368,10 +369,9 @@ def post(endpoint, body, headers, budget, before_connect, *, observed_raw=None):
     """One POST. The callback fences dispatch and supplies at most one Bearer."""
     connection = None
     try:
-        if (
-            type(endpoint) is not Endpoint
-            or _resolve(endpoint.host, endpoint.port, budget) != endpoint.addresses
-        ):
+        if type(endpoint) is not Endpoint or set(
+            _resolve(endpoint.host, endpoint.port, budget)
+        ) != set(endpoint.addresses):
             raise TransportRejected
         bearer = before_connect()
         fields = {

@@ -55,7 +55,7 @@ def is_tool_request(payload: object) -> bool:
     return isinstance(payload, Mapping) and bool(TOOL_FIELDS.intersection(payload))
 
 
-def parse_request(payload: object) -> tuple[Mapping, dict]:
+def parse_request(payload: object, *, prepared: bool = False) -> tuple[Mapping, dict]:
     if isinstance(payload, Mapping) and payload.get("schema_version") == 4:
         validated = ContextualModelInferenceToolsRequestV4.from_payload(payload).payload
     elif isinstance(payload, Mapping) and payload.get("schema_version") == 3:
@@ -81,7 +81,9 @@ def parse_request(payload: object) -> tuple[Mapping, dict]:
     contextual = validated["schema_version"] != 1 or (
         not isinstance(blocks, str) and any(block.get("type") == "artifact" for block in blocks)
     )
-    if not connected_response_ids(base["model"]["requested_model_id"], contextual=contextual):
+    if not connected_response_ids(
+        base["model"]["requested_model_id"], contextual=contextual, prepared=prepared
+    ):
         raise AgentToolContractValidationError("invalid_model_tools_request")
     return validated, base
 
@@ -235,6 +237,7 @@ def decode_response(
     expected_model_id: str,
     request_schema_version: int = 1,
     accepts_reasoning: bool = True,
+    prepared: bool = False,
     tool_definitions=None,
 ) -> ModelInferenceToolsResponse | ModelInferenceUnifiedToolsResponse:
     """Preserve legacy envelopes; select v4's larger response before validating."""
@@ -264,7 +267,9 @@ def decode_response(
             type(response) is not dict
             or type(response.get("model")) is not str
             or response["model"]
-            not in connected_response_ids(expected_model_id, contextual=request_schema_version > 1)
+            not in connected_response_ids(
+                expected_model_id, contextual=request_schema_version > 1, prepared=prepared
+            )
             or response.get("error") is not None
             or response.get("status") not in ("completed", "incomplete")
             or type(response.get("output")) is not list

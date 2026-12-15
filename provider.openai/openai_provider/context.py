@@ -43,7 +43,7 @@ def native_request(payload, *, effort=None):
 
         native = responses_payload(parse_request(payload))
     elif is_tool_request(payload):
-        parsed, base = parse_request(payload)
+        parsed, base = parse_request(payload, prepared=True)
         body = _openai_request_payload(_model_inference_request(base))
         body.update(reasoning_options(body["model"], effort))
         native = responses_payload(parsed, body)

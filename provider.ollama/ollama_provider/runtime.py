@@ -61,6 +61,7 @@ from branespace.plugin_api.runtime.provider_failure_v1 import (
 )
 from ollama_provider.embedding import VectorPool, context_length, partition
 from ollama_provider.function_tools import (
+    TOOL_MODEL_IDS,
     chat_payload,
     decode_chat_response,
     is_tool_request,
@@ -365,9 +366,15 @@ def _handle_model_infer_tools(request, context):
     try:
         tool_request, base_payload = parse_request(request.payload)
         model_request = _model_inference_request(base_payload)
+        model_id = selected_model_id(model_request.payload)
+        # Only Core can dispatch an undeclared model through its measured, single-use request.
+        if (
+            model_id not in TOOL_MODEL_IDS
+            and getattr(context, "model_request_prepared", False) is not True
+        ):
+            raise _OllamaRequestRejected("prepared tool request required")
         model_input = _ollama_model_input(model_request)
         _ollama_max_output_tokens(model_request)
-        model_id = selected_model_id(model_request.payload)
     except _OllamaRequestRejected, AgentToolContractValidationError:
         return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     except Exception:

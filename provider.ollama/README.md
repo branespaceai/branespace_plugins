@@ -12,6 +12,8 @@ an explicit plugin source root.
 
 When Ollama returns an HTTP error before streaming any output, Branespace records the inference as failed. A lost reply after dispatch leaves the outcome uncertain. Inspect the original run before starting a new attempt.
 
+Version 0.1.35 lets Core check other exact local models for connected tools using the existing one-time compatibility review.
+
 Version 0.1.34 runs per-user Windows runtime setup non-interactively, starts the local daemon when the silent installer does not launch it, accepts dotted library model families and bare `:latest` model names during setup, and disables unrequested chain-of-thought during structured JSON schema extraction.
 
 Version 0.1.33 downloads the reviewed Linux runtime archive into a temporary directory under the current user’s home. Setup checks free space on that filesystem, so the download can proceed when `/tmp` is smaller than the archive.
@@ -176,9 +178,13 @@ Response limits, subprocess arguments/environment, custody and deadlines are
 unchanged. Historical text inputs have no universal byte maximum; this finite
 provider frame budget does not promise acceptance of arbitrarily large prompts.
 
-The initial compatibility facets name only `qwen3.8:27b-mxfp8`, separately for
+The declared compatibility facets name only `qwen3.8:27b-mxfp8`, separately for
 each package. They are explicit adapter support declarations; model discovery
-does not grant tool compatibility. Before disclosing any prompt, definition, or
+does not grant tool compatibility. For another local model, review and authorize
+Core's synthetic check for the exact model, connection and input contract.
+Only a confirmed check can make that choice available. Direct calls without
+Core's prepared request still require the declared model.
+Before disclosing any prompt, definition, or
 result, the provider requires the exact model to remain locally available across
 `tags`/`show`/`tags`, with completion and tool support (and vision for image input).
 This does not make a live model conformance claim: verification currently uses

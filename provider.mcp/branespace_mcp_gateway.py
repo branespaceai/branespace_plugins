@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import suppress
 
 import branespace_mcp_http as http
@@ -90,11 +91,13 @@ class _Operation:
             # A redirect is never followed; HTTP status is not no-effect proof.
             if response.status == 200:
                 try:
-                    return wire.read_response(response.body(), response.content_type, request_id)
-                except wire.WireInvalid:
-                    pass
+                    return wire.read_response(
+                        response.body(), response.content_type, request_id, catalog=method == "tools/list"
+                    )
+                except wire.WireInvalid as error:
+                    failure = type(error)
         if response.status == 200:
-            raise wire.WireInvalid
+            raise failure
         if response.status in (401, 403):
             raise _AuthorizationRequired
         raise McpOutcomeUnknown
@@ -167,6 +170,57 @@ def read_catalog(request, context: RemoteConnectionContextV1):
             operation.close()
 
 
+def _error_hint(result):
+    # Untrusted diagnostic only. Never copy remote text or infer effect certainty.
+    match result.get("content"):
+        case [{"type": "text", "text": str(text)}]:
+            message = text[:512].casefold()
+        case _:
+            return "unclassified"
+    if message.startswith("input validation error: invalid arguments for tool "):
+        return "input_validation"
+    if message.startswith(
+        (
+            "output validation error: invalid structured content for tool ",
+            "output validation error: tool ",
+        )
+    ):
+        return "output_validation"
+    if any(
+        key in message
+        for key in ("syntaxerror:", "unexpected token", "invalid regular expression:")
+    ):
+        return "syntax"
+    if "referenceerror:" in message or " is not defined" in message:
+        return "undefined_name"
+    limits = (
+        "exceeded memory",
+        "out of memory",
+        "exceeded cpu",
+        "cpu time limit",
+        "maximum call stack",
+        "invalid string length",
+    )
+    if any(key in message for key in limits):
+        return "resource_limit"
+    type_markers = (
+        "circular structure to json",
+        "serialize a bigint",
+        "typeerror:",
+        "cannot read properties",
+        "cannot convert undefined or null to object",
+        "cannot destructure property",
+        "cannot use 'in' operator",
+        " is not a function",
+        " is not iterable",
+    )
+    if any(key in message for key in type_markers):
+        return "type_error"
+    if "timed out" in message or "timeout" in message:
+        return "timeout"
+    return "unclassified"
+
+
 def invoke(request, context: RemoteConnectionContextV1):
     operation = None
     try:
@@ -191,7 +245,13 @@ def invoke(request, context: RemoteConnectionContextV1):
             },
         )
         operation.admit_response()
-        return wire.invocation_result(result, sent)
+        response = wire.invocation_result(result, sent)
+        if response.get("failure_code") == "tool_failed":
+            with suppress(Exception):
+                logging.getLogger(__name__).warning(
+                    "mcp_tool_failure reported_hint=%s", _error_hint(result)
+                )
+        return response
     except Exception:
         if operation is not None:
             operation.admit_failed_response()

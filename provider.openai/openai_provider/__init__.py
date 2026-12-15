@@ -51,6 +51,7 @@ from openai_responses_tools import (
     image_generation_request_payload,
     image_generation_response_payload,
     parse_image_generation_request,
+    report_image_generation_failure,
     report_web_search_failure,
 )
 from openai_token_usage import report_token_usage
@@ -224,8 +225,9 @@ def _handle_model_infer_tools(request, context):
         validated_tool_schemas,
     )
 
+    prepared = getattr(context, "model_request_prepared", False) is True
     try:
-        tools_request, base_payload = parse_request(request.payload)
+        tools_request, base_payload = parse_request(request.payload, prepared=prepared)
         validated = validated_tool_schemas(tools_request)
         model_request = _model_inference_request(base_payload)
         body = _openai_request_payload(model_request)
@@ -266,6 +268,7 @@ def _handle_model_infer_tools(request, context):
     return decode_response(
         raw,
         expected_model_id=provider_payload["model"],
+        prepared=prepared,
         request_schema_version=tools_request["schema_version"],
         accepts_reasoning=provider_payload.get("reasoning") != {"effort": "none"},
         tool_definitions=tools_request["tool_definitions"],
@@ -312,8 +315,13 @@ def handle_image_generate(request, context):
     try:
         return _handle_image_generate(request, context)
     except OpenAIHttpTransportError as exc:
+        cause = exc.__cause__
+        report_image_generation_failure(
+            request, cause if type(cause) is OpenAIProviderRuntimeError else exc
+        )
         return _provider_failure(exc.failure_code)
-    except OpenAINativeToolTranslationError, OpenAIProviderRuntimeError:
+    except (OpenAINativeToolTranslationError, OpenAIProviderRuntimeError) as exc:
+        report_image_generation_failure(request, exc)
         return _provider_failure(CapabilityProviderFailureCode.PROVIDER_FAILED)
 
 

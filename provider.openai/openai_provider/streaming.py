@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping
 
 from branespace_openai_http_transport import HTTP_MAX_RESPONSE_BYTES as OPENAI_MAX_RESPONSE_BYTES
+from openai_token_usage import _unique_object
 
 from .discovery import OpenAIProviderRuntimeError
 
@@ -155,8 +156,8 @@ def _decode_sse_event(raw_event: bytes) -> Mapping[str, object] | None:
     if raw_data == b"[DONE]":
         return None
     try:
-        decoded = json.loads(raw_data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        decoded = json.loads(raw_data.decode("utf-8"), object_pairs_hook=_unique_object)
+    except (ValueError, RecursionError) as exc:
         raise OpenAIProviderRuntimeError("provider returned invalid event stream") from exc
     if not isinstance(decoded, Mapping):
         raise OpenAIProviderRuntimeError("provider returned invalid event stream")

@@ -123,12 +123,18 @@ class PublishedModelEvidenceTests(unittest.TestCase):
                 ),
             ):
                 self.assertFalse(model_evidence.connected_response_ids("finch", contextual=False))
+                self.assertFalse(
+                    model_evidence.connected_response_ids("finch", contextual=False, prepared=True)
+                )
         self.install_card(CARD.replace(b"Reasoning.effort supports: none, low, and medium.", b""))
         self.assertTrue(model_evidence.connected_response_ids("finch", contextual=True))
         self.assertEqual(model_evidence.reasoning_options("finch", "none"), {})
         self.install_card(CARD.replace(b"Input modalities: text, image", b"Input modalities: text"))
         self.assertTrue(model_evidence.connected_response_ids("finch", contextual=False))
         self.assertFalse(model_evidence.connected_response_ids("finch", contextual=True))
+        self.assertFalse(
+            model_evidence.connected_response_ids("finch", contextual=True, prepared=True)
+        )
 
     def test_only_explicit_endpoint_exclusion_removes_an_account_candidate(self):
         known = CARD.replace(b"| Supported |", b"| Not supported |")

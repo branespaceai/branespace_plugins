@@ -663,6 +663,12 @@ class OpenAIAccountCatalogTests(unittest.TestCase):
                         },
                         {
                             "object": "model",
+                            "id": "gpt-5.2-2025-12-11",
+                            "owned_by": "openai",
+                            "created": 122,
+                        },
+                        {
+                            "object": "model",
                             "id": "gpt-4.1",
                             "owned_by": "openai",
                             "created": 122,
@@ -687,7 +693,7 @@ class OpenAIAccountCatalogTests(unittest.TestCase):
             envelope = openai_provider.resolve_openai_account_catalog(
                 SimpleNamespace(
                     schema_id="model.provider_account_catalog.query.v1",
-                    max_models=3,
+                    max_models=4,
                 ),
                 context,
             )
@@ -697,7 +703,8 @@ class OpenAIAccountCatalogTests(unittest.TestCase):
             tuple((model["model_id"], model["classification"]) for model in envelope["models"]),
             (
                 ("gpt-5.6", "recommended"),
-                ("gpt-4.1", "adapter_supported"),
+                ("gpt-5.2-2025-12-11", "adapter_supported"),
+                ("gpt-4.1", "account_available"),
                 ("text-embedding-3-small", "account_available"),
             ),
         )

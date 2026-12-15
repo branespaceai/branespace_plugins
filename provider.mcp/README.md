@@ -25,13 +25,29 @@ request. The protocol reference is the official
 [Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
 
 Discovery starts at page one and admits a complete catalog of at most 128 tools,
-16 pages and one MiB of total operation traffic. Every published definition must fit
-Core's existing closed arguments dialect. The gateway recognizes the 2020-12,
-2019-09 and draft-07 root dialect declarations and offers only declared object
-properties. Version 0.1.8 includes parameter descriptions, with their exact
-paths, in the 2048-byte public tool description. Display titles fit 128 UTF-8
-bytes and the exact remote tool name remains the invocation identity. Truncated
-text carries a marker. JSON Schema `default` and `examples` are annotations.
+16 pages and one MiB of total operation traffic. Since 0.1.9 the gateway allows
+up to 65,536 JSON nodes per discovery message, counting keys, containers and
+values. Large output schemas count toward this limit even when omitted from
+the published tools. Tool calls retain the 4,096-node limit.
+Published definitions fit Core's closed argument dialect. The gateway recognizes
+the 2020-12, 2019-09 and draft-07 root dialects and offers only declared object
+properties. Version 0.1.11 converts exclusive integer bounds to equivalent
+inclusive limits. Wider integer, string and array limits are capped at the
+host limits. Large enumerations or unsigned 64-bit limits in one schema
+no longer prevent discovery of the other tools.
+For optional parameters that accept one type or null, the gateway offers
+that type or omission. It never substitutes null for an omitted field.
+Unsupported constraints still exclude the tool.
+
+Parameter descriptions include their paths in the 2048-byte public tool
+description. Display titles fit 128 UTF-8 bytes and the exact remote tool
+name remains the invocation identity. Truncated text carries a marker.
+Version 0.1.11 reserves space for a complete closing paragraph, often a
+usage example, when it fits in half the budget and leaves room for a
+substantial lead or two introductory paragraphs. Parameter notes keep
+their existing space.
+
+JSON Schema `default` and `examples` are annotations.
 Omitted arguments stay omitted in the request. [JSON Schema annotations](https://json-schema.org/understanding-json-schema/reference/annotations)
 
 Each unique tool must support ordinary synchronous calls. A descriptor with
@@ -75,6 +91,12 @@ evidence; they do not prove absence of effects. A post-marker transport, parsing
 admission or timeout failure raises the fixed `mcp_outcome_unknown` error and is
 never retried.
 
+After response admission, the gateway can log a fixed diagnostic category
+for a tool-reported error. Version 0.1.11 recognizes SDK input and output
+validation messages, resource limits and null object conversion errors. These unverified
+hints never establish whether a tool ran or change dispatch or recovery.
+The gateway omits arguments and server text from the log.
+
 Version 0.1.2 accepts bounded opaque bearer tokens, including punctuation such
 as colons, using Core's shared HTTP credential validator. Whitespace, controls,
 non-ASCII characters and tokens larger than 8192 bytes remain rejected. The
@@ -84,9 +106,9 @@ runtime artifacts are immutable and are not replaced by restarting Core.
 
 Production transport accepts only one fixed public HTTPS endpoint with an exact
 nonempty path. It rechecks all observed A/AAAA addresses before each connection,
-rejects mixed or changed sets, connects to one approved numeric address, and
-preserves normal TLS certificate and hostname verification. It uses no proxy,
-redirect, address fallback, compression or retry. HTTP framing, headers, control
+rejects mixed or changed sets, connects to the first approved numeric address
+in system resolver order, and preserves TLS certificate and hostname verification.
+It uses no proxy, redirect, address fallback, compression or retry. HTTP framing, headers, control
 messages, pages and bodies share finite byte and time budgets. Timed-out DNS work
 cannot be cancelled by Python; its bounded resolver slot remains occupied until
 it returns. This is not a process sandbox or a remote rollback guarantee.

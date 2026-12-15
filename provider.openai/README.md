@@ -77,6 +77,14 @@ without retaining queries, answers, URLs, credentials, provider error messages
 or response bodies. Failure results, validation, limits and retry behavior are
 unchanged. The new code must be installed and activated before a fresh attempt
 can produce these diagnostics; earlier generic failures cannot be reconstructed.
+
+Image generation requests one new image in a single call. The adapter requires
+one completed result in the final response. A separate failed call can accompany
+it only with distinct IDs, an explicit null result and no reported error or
+refusal. Multiple completed images and unfinished calls fail review. Terminal
+diagnostics identify the failure category without logging prompts, provider
+messages or image data. The adapter never retries image generation automatically.
+
 Image generation pins the provider request to `1024x1024`; PNG is returned
 losslessly, while JPEG and WebP use explicit bounded compression. Core's
 `image.generate.v2` contract carries at most 8 MiB as individually canonical,
@@ -167,11 +175,17 @@ OpenAI lists as Responses callers for the selected tool. A fixed sample check
 can confirm an unchecked model on the selected connection. New account models
 are eligible for a check even before their public card is included.
 
-Connected tools require published Responses, text input and output, function
-calling and strict structured outputs. Contextual contracts also require image
-input. The adapter verifies the responding model against the selected identity
-and its documented canonical target or current default snapshot. Selecting an
-exact snapshot requires that response identity.
+For connected tools the plugin predeclares models with published Responses,
+text input and output, function calling, strict structured outputs and, for
+contextual contracts, image input. For a model missing from that catalog, use
+**Review this model** in the run profile. Review the saved connection and input
+mode before approving one potentially billable check. Core sends a fixed sample
+and requires a valid tool proposal. Neither a listing nor a successful check
+grants permission to run tools.
+
+An unlisted model must return the exact requested ID during the check and in
+later runs. Published models can also return their documented canonical target
+or current default snapshot. Selecting a snapshot requires that exact identity.
 
 For requests containing text and images, the plugin uses the selected model’s
 image-input capability. A model with known image support receives the images.

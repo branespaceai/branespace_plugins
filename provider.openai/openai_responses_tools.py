@@ -62,7 +62,20 @@ _WEB_SEARCH_INSTRUCTIONS = (
 _OPENAI_IMAGE_SIZE = "1024x1024"
 _OPENAI_IMAGE_MAX_BASE64_CHARACTERS = 4 * ((IMAGE_GENERATE_MAX_CONTENT_BYTES + 2) // 3)
 _LOGGER = logging.getLogger(__name__)
-_WEB_FAILURE_REASONS = {
+_NATIVE_FAILURE_REASONS = {
+    "invalid image generation request": ("request", "invalid_request"),
+    "provider image response was not completed": ("translation", "response_not_completed"),
+    "missing image call": ("translation", "missing_image_call"),
+    "image refused": ("translation", "image_refused"),
+    "image moderated": ("translation", "image_moderated"),
+    "image call error": ("translation", "image_call_error"),
+    "image call failed": ("translation", "image_call_failed"),
+    "image call unfinished": ("translation", "image_call_unfinished"),
+    "invalid image call status": ("translation", "image_status_invalid"),
+    "multiple completed images": ("translation", "multiple_images"),
+    "ambiguous image calls": ("translation", "ambiguous_image_calls"),
+    "missing image result": ("translation", "missing_image_result"),
+    "provider image response translation failed": ("translation", "invalid_image"),
     "invalid web search request": ("request", "invalid_request"),
     "provider web response was not completed": (
         "translation",
@@ -111,12 +124,20 @@ def _web_search_status_counts(search_calls) -> tuple[int, ...]:
     return tuple(statuses.values())
 
 
-def _web_invocation_correlation(request) -> str:
+def _invocation_correlation(request) -> str:
     invocation_id = getattr(request, "invocation_id", None)
     if type(invocation_id) is str and len(invocation_id) == 36:
         with suppress(ValueError):
             return str(UUID(invocation_id))
     return "unavailable"
+
+
+def _valid_call_id(identifier: object) -> bool:
+    return (
+        type(identifier) is str
+        and 1 <= len(identifier) <= 256
+        and all(char.isascii() and (char.isalnum() or char in "_-") for char in identifier)
+    )
 
 
 class _WebSearchBudgetEvidence:
@@ -139,11 +160,7 @@ class _WebSearchBudgetEvidence:
             key = kind if type(kind) is str and kind in actions else "other"
             actions[key] += 1
             identifier = call.get("id")
-            if (
-                type(identifier) is str
-                and 1 <= len(identifier) <= 256
-                and all(char.isascii() and (char.isalnum() or char in "_-") for char in identifier)
-            ):
+            if _valid_call_id(identifier):
                 identifiers.add(identifier)
             else:
                 identifiers_available = False
@@ -229,7 +246,7 @@ def report_web_search_budget_overrun(request, response, *, requested_max_tool_ca
             return
         _LOGGER.warning(
             "openai_web_search_budget_overrun invocation=%s%s",
-            _web_invocation_correlation(request),
+            _invocation_correlation(request),
             details,
         )
 
@@ -257,7 +274,7 @@ def report_web_search_discarded_actions(request, response) -> None:
         _LOGGER.warning(
             "openai_web_search_discarded_actions invocation=%s completed=%d discarded=%d "
             "failed=%d incomplete=%d in_progress=%d searching=%d",
-            _web_invocation_correlation(request),
+            _invocation_correlation(request),
             completed,
             discarded,
             failed,
@@ -268,6 +285,14 @@ def report_web_search_discarded_actions(request, response) -> None:
 
 
 def report_web_search_failure(request, error: Exception) -> None:
+    _report_native_failure(request, error, image=False)
+
+
+def report_image_generation_failure(request, error: Exception) -> None:
+    _report_native_failure(request, error, image=True)
+
+
+def _report_native_failure(request, error: Exception, *, image: bool) -> None:
     """Log only fixed local classifications and a host-issued UUID, never provider content."""
     with suppress(Exception):
         stage, reason = "adapter", "unclassified_failure"
@@ -275,10 +300,12 @@ def report_web_search_failure(request, error: Exception) -> None:
             stage = "transport"
             reason = CapabilityProviderFailureCode(error.failure_code).value
         elif len(error.args) == 1 and type(error.args[0]) is str:
-            stage, reason = _WEB_FAILURE_REASONS.get(error.args[0], (stage, reason))
+            stage, reason = _NATIVE_FAILURE_REASONS.get(error.args[0], (stage, reason))
         _LOGGER.warning(
-            "openai_web_search_failure invocation=%s stage=%s reason=%s",
-            _web_invocation_correlation(request),
+            "openai_image_generation_failure invocation=%s stage=%s reason=%s"
+            if image
+            else "openai_web_search_failure invocation=%s stage=%s reason=%s",
+            _invocation_correlation(request),
             stage,
             reason,
         )
@@ -299,6 +326,7 @@ def image_generation_request_payload(
     output_format, _media_type, compression = _image_output_settings(request.display_name)
     tool: dict[str, object] = {
         "type": "image_generation",
+        "action": "generate",
         "output_format": output_format,
         "size": _OPENAI_IMAGE_SIZE,
     }
@@ -307,12 +335,71 @@ def image_generation_request_payload(
     return {
         "model": request.requested_model_id,
         "input": request.prompt,
+        "instructions": "Use the image generation tool once to create one image from the description.",
         "store": False,
         "tools": [tool],
         "tool_choice": {"type": "image_generation"},
         "max_tool_calls": 1,
         "parallel_tool_calls": False,
     }
+
+
+def _completed_image_result(response):
+    """Select one final result. A distinct failed call with a null result has no image."""
+    items = response.get("output")
+    if type(items) is not list:
+        raise OpenAINativeToolTranslationError("provider image response translation failed")
+    if response.get("error") is not None or response.get("incomplete_details") is not None:
+        raise OpenAINativeToolTranslationError("image call error")
+    calls = []
+    for item in items:
+        if type(item) is not dict:
+            raise OpenAINativeToolTranslationError("provider image response translation failed")
+        if (
+            item.get("type") == "refusal"
+            or item.get("refusal") is not None
+            or (
+                type(item.get("content")) is list
+                and any(
+                    type(part) is dict and part.get("type") == "refusal" for part in item["content"]
+                )
+            )
+        ):
+            raise OpenAINativeToolTranslationError("image refused")
+        error = item.get("error")
+        if error is not None:
+            if type(error) is dict and error.get("code") == "moderation_blocked":
+                raise OpenAINativeToolTranslationError("image moderated")
+            raise OpenAINativeToolTranslationError("image call error")
+        if item.get("type") != "image_generation_call":
+            continue
+        status = item.get("status")
+        if status in ("generating", "in_progress"):
+            raise OpenAINativeToolTranslationError("image call unfinished")
+        if status not in ("failed", "completed"):
+            raise OpenAINativeToolTranslationError("invalid image call status")
+        calls.append(item)
+    if not calls:
+        raise OpenAINativeToolTranslationError("missing image call")
+    completed = [call for call in calls if call["status"] == "completed"]
+    if not completed:
+        raise OpenAINativeToolTranslationError("image call failed")
+    if len(completed) != 1:
+        raise OpenAINativeToolTranslationError("multiple completed images")
+    if len(calls) > 1:
+        ids = [call.get("id") for call in calls]
+        if (
+            not all(map(_valid_call_id, ids))
+            or len(set(ids)) != len(ids)
+            or any(
+                call.get("result", "") is not None for call in calls if call["status"] == "failed"
+            )
+        ):
+            raise OpenAINativeToolTranslationError("ambiguous image calls")
+    encoded = completed[0].get("result")
+    if encoded is None:
+        raise OpenAINativeToolTranslationError("missing image result")
+    return encoded
 
 
 def image_generation_response_payload(
@@ -322,18 +409,8 @@ def image_generation_response_payload(
 ) -> Mapping[str, object]:
     if type(request) is not ImageGenerationRequest:
         raise OpenAINativeToolTranslationError("provider image response translation failed")
-    _require_completed_response(response, "provider image response translation failed")
-    output_items = response.get("output")
-    if type(output_items) is not list:
-        raise OpenAINativeToolTranslationError("provider image response translation failed")
-    image_calls = [
-        item
-        for item in output_items
-        if type(item) is dict and item.get("type") == "image_generation_call"
-    ]
-    if len(image_calls) != 1 or image_calls[0].get("status") != "completed":
-        raise OpenAINativeToolTranslationError("provider image response translation failed")
-    encoded = image_calls[0].get("result")
+    _require_completed_response(response, "provider image response was not completed")
+    encoded = _completed_image_result(response)
     content = _canonical_base64_content(encoded)
     if not content or len(content) > IMAGE_GENERATE_MAX_CONTENT_BYTES:
         raise OpenAINativeToolTranslationError("provider image response translation failed")
@@ -611,6 +688,7 @@ __all__ = (
     "image_generation_response_payload",
     "parse_image_generation_request",
     "parse_web_search_request",
+    "report_image_generation_failure",
     "report_web_search_failure",
     "report_web_search_budget_overrun",
     "report_web_search_discarded_actions",

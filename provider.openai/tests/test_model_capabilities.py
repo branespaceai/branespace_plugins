@@ -2,7 +2,7 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import test_function_tools as function_fixtures
 from branespace.plugin_api.contracts.model_infer_tools_v1 import ModelInferenceToolsResponse
@@ -81,6 +81,35 @@ class OpenAIModelCapabilitiesTests(unittest.TestCase):
                 self.assertNotIsInstance(result, CapabilityProviderFailure)
                 self.assertEqual(len(transport.calls), 1)
                 self.assertEqual(transport.calls[0]["body"]["model"], "future-provider-model-omega")
+
+    def test_unlisted_model_needs_preparation_and_an_exact_response_identity(self):
+        from openai_provider.context import native_request
+        from openai_provider.model_evidence import connected_response_ids
+
+        model = "future-family:preview"
+        query = SimpleNamespace(requested_model_id=model, max_options=1)
+        option = openai_provider.resolve_openai_inference_options(query, None)["options"][0]
+        self.assertEqual(option["availability"], "available")
+        self.assertFalse(connected_response_ids(model, contextual=True))
+        for seed in (function_fixtures.request_payload(), function_fixtures.unified_request()):
+            payload = seed | {"model": {"requested_model_id": model}}
+            native = native_request(payload)
+            self.assertEqual(native["model"], model)
+            for returned in (model, model + "-latest", None):
+                with self.subTest(version=payload["schema_version"], returned=returned):
+                    ctx = ProviderOperationContext()
+                    ctx.model_request_prepared = True
+                    ctx.consume_prepared_model_request = Mock(return_value=native)
+                    response = native_response([native_call()]) | {"model": returned}
+                    result, calls, _ = self.invoke(payload, response, context=ctx)
+                    ctx.consume_prepared_model_request.assert_called_once_with(
+                        payload, model_revision=None
+                    )
+                    self.assertEqual([call["body"] for call in calls], [native])
+                    self.assertEqual(
+                        result["response_kind"],
+                        "tool_proposal" if returned == model else "malformed_proposal",
+                    )
 
     def test_gpt6_sol_dispatches_each_declared_function_contract(self):
         for payload in (

@@ -142,6 +142,28 @@ class McpTransportTests(unittest.TestCase):
             self.assertEqual(seen[0][0], "/")
             self.assertNotIn("Authorization", seen[0][1])
 
+    def test_dns_order_preserves_the_system_preference_without_relaxing_the_pin(self):
+        answers = public_dns("x", 443) + [
+            (
+                socket.AF_INET6,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                ("2001:4860:4860::8888", 443, 0, 0),
+            )
+        ]
+        for order in (answers, answers[::-1]):
+            with (
+                patch.object(socket, "getaddrinfo", side_effect=[order, order[::-1]]),
+                patch.object(
+                    self.http, "_open_connection", side_effect=self.http.TransportRejected
+                ) as connect,
+                self.assertRaises(gateway.McpOutcomeUnknown),
+            ):
+                gateway.invoke(request(), Context("none"))
+            connect.assert_called_once()
+            self.assertEqual(connect.call_args.args[0].addresses[0], order[0][4][0])
+
     def test_changed_dns_fails_before_marker_token_or_socket_and_never_falls_back(self):
         changed = [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("8.8.4.4", 443))]
         with (

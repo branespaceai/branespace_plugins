@@ -32,6 +32,7 @@ from branespace.plugin_api.runtime.agent_tool_contributions_v1 import (
 from branespace.plugin_api.runtime.agent_tool_contributions_v1.model_arguments import (
     normalize_tool_arguments_json,
 )
+from ollama_provider.protocol import _has_ollama_explicit_cloud_source
 
 # An explicit adapter claim, independent of discovery and current local availability.
 TOOL_MODEL_IDS = frozenset({"qwen3.8:27b-mxfp8"})
@@ -69,7 +70,8 @@ def parse_request(payload: object) -> tuple[Mapping, dict]:
     # Reuse only the validated text/artifact formatter. The separately validated
     # instruction channel stays out of the legacy user-input codec.
     base["schema_version"] = 1
-    if base.get("model", {}).get("requested_model_id") not in TOOL_MODEL_IDS:
+    model = base["model"]["requested_model_id"]
+    if "*" in model or len(model) > 255 or _has_ollama_explicit_cloud_source(model):
         raise AgentToolContractValidationError("invalid_model_tools_request")
     return validated, base
 

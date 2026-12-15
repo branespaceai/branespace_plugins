@@ -298,7 +298,7 @@ def _openai_account_catalog_envelope(
     *,
     max_models: int,
 ) -> dict[str, object]:
-    from .model_evidence import text_responses_model_ids
+    from .model_evidence import text_responses_model_ids, text_responses_support
 
     if type(response) is not dict or response.get("object") != "list":
         raise OpenAIProviderRuntimeError("provider model catalog was invalid")
@@ -338,7 +338,7 @@ def _openai_account_catalog_envelope(
             raise OpenAIProviderRuntimeError("provider model catalog was invalid")
         if model_id in recommended:
             classification = "recommended"
-        elif _openai_responses_model_id_supported(model_id):
+        elif text_responses_support(model_id) is True:
             classification = "adapter_supported"
         else:
             classification = "account_available"
@@ -370,27 +370,12 @@ def _openai_account_catalog_envelope(
 
 
 def _openai_responses_model_id_supported(model_id: object) -> bool:
-    from .model_evidence import text_responses_support
+    from .model_evidence import can_try_unlisted, text_responses_support
 
     if type(model_id) is not str:
         return False
     published = text_responses_support(model_id)
-    if published is not None:
-        return published
-    if model_id.startswith(
-        (
-            "gpt-image-",
-            "gpt-audio-",
-            "gpt-realtime-",
-            "gpt-4o-audio-",
-            "gpt-4o-realtime-",
-            "gpt-4o-transcribe",
-            "gpt-4o-mini-transcribe",
-            "gpt-4o-mini-tts",
-        )
-    ):
-        return False
-    return model_id.startswith(("gpt-", "o1", "o3", "o4"))
+    return published if published is not None else can_try_unlisted(model_id)
 
 
 _CATALOG_TTL_SECONDS = 60.0
