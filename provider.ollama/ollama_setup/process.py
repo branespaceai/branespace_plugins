@@ -83,7 +83,7 @@ def run_owned(args, progress, *, timeout=180, env=None):
     progress("installing")
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     process = subprocess.Popen(
-        [sys.executable, "-I", "-c", _WATCHDOG],
+        [sys.executable, "-I", "-B", "-c", _WATCHDOG],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

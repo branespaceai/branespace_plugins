@@ -5,6 +5,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ollama_setup.process import run_owned, setup_environment
 
@@ -19,8 +20,6 @@ def gone(pid):
 
 class ProcessCustodyTests(unittest.TestCase):
     def test_native_setup_does_not_inherit_cloud_credentials_or_remote_listener(self):
-        from unittest.mock import patch
-
         with patch.dict(
             os.environ,
             {
@@ -51,9 +50,14 @@ class ProcessCustodyTests(unittest.TestCase):
                 if record.exists():
                     raise RuntimeError("cancel")
 
-            with self.assertRaisesRegex(RuntimeError, "cancel"):
+            with (
+                patch.object(subprocess, "Popen", wraps=subprocess.Popen) as launch,
+                self.assertRaisesRegex(RuntimeError, "cancel"),
+            ):
                 run_owned(args, progress, timeout=3)
             self.assertTrue(gone(int(record.read_text())))
+            command = launch.call_args.args[0]
+            self.assertIn("-B", command[1 : command.index("-c")])
 
     @unittest.skipIf(os.name == "nt", "POSIX parent-death process observation")
     def test_core_parent_death_closes_custody_pipe(self):
