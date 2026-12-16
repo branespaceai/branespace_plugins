@@ -4,7 +4,7 @@
 It demonstrates that a plugin can contribute a meaningful application domain
 without placing CRM-specific behavior in Core or the Web Shell.
 
-Version 0.7.4 owns five related business record types without adding CRM vocabulary to
+Version 0.7.5 owns five related business record types without adding CRM vocabulary to
 Core: accounts, contacts, account-contact relationships, opportunities, and
 activities. Each type has immutable version branes, a closed bounded document
 schema, declared semantic fields, typed references, and four host-rendered CRUD
@@ -262,9 +262,10 @@ filename order with a Supabase database owner or migration role:
 9. `supabase/migrations/20261126004106_query_result_search_release.sql`
 10. `supabase/migrations/20261126012703_query_result_record_names.sql`
 11. `supabase/migrations/20261126215159_query_result_display_names.sql`
+12. `supabase/migrations/20261216000002_query_result_ui_release.sql`
 
-Migrations eight through eleven update the two semantic request validators for
-versions 0.7.1 through 0.7.4.
+Migrations eight through twelve update the two semantic request validators for
+versions 0.7.1 through 0.7.5.
 The seventh migration admits `crm.query_report.v2` and its new summary facet,
 advances the fixed relevance functions to generation 3, and adds a private
 child table with exact contact-version foreign keys. Its trigger runs in the
@@ -477,11 +478,19 @@ migrations explicitly before using this source release's remote relevance.
 
 ## Development: interactive results from ordinary SELECT
 
-Version 0.7.4 uses `crm.records.dml.v4`. Typed reports require the new explicit
+Version 0.7.5 uses `crm.records.dml.v4`. Typed reports require the new explicit
 remote provisioning above when Supabase mode is selected. Exact manifest,
 contract and runtime digests distinguish this revision; no release artifact or
 remote migration is published by this change. Refresh the installed source and
 saved Agent tool selection after updating Core.
+
+To count all contacts, omit `where`. A lifecycle stage is a business field.
+Active records are already selected. For example, this request returns stages
+for the chart and keeps display names in the local card.
+
+```json
+{"operation":"select","record_type_id":"crm.contact.v2","fields":["lifecycle_stage"],"limit":50}
+```
 
 In local Core storage, each successful `select` may supply a bounded
 `presentation_json` snapshot to the installed v4 query-result view. The Related

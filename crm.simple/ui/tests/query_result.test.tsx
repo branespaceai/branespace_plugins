@@ -114,6 +114,17 @@ it.each(["truncated", "query limit"])("keeps %s coverage visible without the rou
   expect(document.querySelector("footer")?.textContent).toContain("2 of 3 matches");
   expect(document.body.textContent).not.toContain("scanned");
 });
+it.each([
+  [0, 0, "No contacts in this result."],
+  [2, 0, "No matches among the 2 contacts checked. The query included a filter."],
+  [2, 2, "This page contains no contacts. 2 matched in this scan."],
+] as const)("distinguishes a filtered scan from an empty page (%i checked, %i matches)", async (scanned, matched, message) => {
+  const bridge = await mount({ ...data(), scanned, matched_in_window: matched, selected_count: 0, rows: [], columns: [] });
+  expect(document.querySelector(".report-empty")?.textContent).toBe(message);
+  button("Table").click();
+  expect(document.querySelector(".report-empty")?.textContent).toBe(message);
+  expect(bridge.request).toHaveBeenCalledTimes(1);
+});
 it("names empty results without inventing a grouping or a complete count", async () => {
   const value = data();
   value.record_type_id = "crm.account.v1";
@@ -121,7 +132,7 @@ it("names empty results without inventing a grouping or a complete count", async
   value.matched_in_window = value.selected_count = 0;
   await mount(value);
   expect(document.querySelector("h1")?.textContent).toBe("Accounts");
-  expect(document.querySelector(".report-empty")?.textContent).toBe("No accounts in this result.");
+  expect(document.querySelector(".report-empty")?.textContent).toBe("No matches among the 3 accounts checked. The query included a filter.");
   expect(document.querySelector(".br-pie__center")).toBeNull();
 });
 it("rejects duplicate rows, unsafe numbers, false coverage and oversized snapshots", () => {

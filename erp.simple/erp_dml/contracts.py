@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from .language import COUNT_GUIDANCE
+
 PLUGIN_ID = "ai.branespace.erp.simple"
 CAPABILITY = "erp.records.dml"
 PROVIDER_ID = PLUGIN_ID + ".dml"
-CONTRACT_DIGEST = "sha256:14c162de8ce2830cec9db269307f835aa586497e81b4405a1f69d2892f1659d7"
+CONTRACT_DIGEST = "sha256:078273c689f01a0c6a574c3f56fde36546cccd7e5e65703e6a5996004ed1c98a"
 PUBLIC_NAME = "erp_dml"
 RECORD_TYPES = (
     "erp.business_partner.v1",
@@ -29,37 +31,40 @@ POLICY = {
     "operation_approval_class": "per_operation",
 }
 DESCRIPTION = (
-    "General Simple ERP logical-record data operations. Pass a JSON statement, not SQL. "
-    'Start with {"operation":"schema"} to discover declared types, fields, references and syntax. '
-    "Operations: schema/select/insert/update/delete. Select supports and/or/not, typed comparisons, "
-    "case/diacritic-folded text and declared-reference dot paths. Follow next continuations before "
-    "claiming exhaustive results; ordering is within each bounded scan window. Update replaces "
-    "one complete document using expected_revision; delete is logical. Never repeat an uncertain "
-    "mutation. Quantities and totals are stored fields; no posting, settlement or accounting engine is implied."
+    "Simple ERP record operations. Pass a JSON statement, not SQL. "
+    'Use {"operation":"schema"} to discover types, fields, references and syntax. '
+    "Operations include schema, select, insert, update and delete. "
+    "Local select offers a read-only chart and table of returned rows in the particles panel. "
+    f"{COUNT_GUIDANCE} "
+    "Select supports and/or/not, typed comparisons, case/diacritic-folded text and declared "
+    "reference dot paths. Ordering applies within each scan window. "
+    "Update replaces one complete document using expected_revision. Delete is logical. "
+    "Never repeat an uncertain mutation. Quantities and totals are stored fields. "
+    "No posting, settlement or accounting engine is implied."
 )
 
 
 def package() -> dict:
-    def schema(role, name, maximum):
+    def schema(schema_id, **fields):
         return {
-            "schema_id": f"{CAPABILITY}.{role}.v1",
+            "schema_id": f"{CAPABILITY}.{schema_id}",
             "schema_language": "branespace.closed_json_schema.v1",
             "schema": {
                 "type": "object",
                 "properties": {
                     "schema_version": {"type": "integer", "const": 1},
-                    name: {"type": "string", "minLength": 1, "maxLength": maximum},
+                    **fields,
                 },
-                "required": ["schema_version", name],
+                "required": ["schema_version", *fields],
                 "additionalProperties": False,
             },
         }
 
     return {
-        "contract_id": CAPABILITY + ".v1",
+        "contract_id": CAPABILITY + ".v2",
         "capability_name": CAPABILITY,
         "semantic_profile": {
-            "profile_id": CAPABILITY + ".semantics.v1",
+            "profile_id": CAPABILITY + ".semantics.v2",
             "media_type": "text/markdown;charset=utf-8",
             "document": (
                 "One bounded logical_record_dml.v1 statement for activated same-plugin records. "
@@ -69,11 +74,22 @@ def package() -> dict:
                 "Insert, full replacement update and logical deletion use host-owned canonical "
                 "CRUD and exact expected revisions. Neither SQL nor raw database access is "
                 "supported. All operations carry write-risk per-operation approval. "
-                "No mutation is retried; incomplete scans and uncertain effects remain explicit."
+                "Never retry a mutation. Incomplete scans and uncertain effects remain explicit. "
+                "Only a successful select supplies presentation_json for a read-only local view "
+                "of the returned window with its coverage, omitted columns and record labels. "
+                "The model receives only result_json. All other operations return an empty "
+                "presentation_json string."
             ),
         },
-        "request_schema": schema("request", "statement_json", 32_768),
-        "response_schema": schema("response", "result_json", 65_536),
+        "request_schema": schema(
+            "request.v1",
+            statement_json={"type": "string", "minLength": 1, "maxLength": 32_768},
+        ),
+        "response_schema": schema(
+            "response.v2",
+            result_json={"type": "string", "minLength": 1, "maxLength": 65_536},
+            presentation_json={"type": "string", "maxLength": 32_768},
+        ),
     }
 
 

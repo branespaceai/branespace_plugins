@@ -56,7 +56,7 @@ INSERT INTO plugins (
   'The official Simple CRM R&D example. The plugin owns every CRM schema, relation, semantic facet, CRUD presentation, and its bounded sandbox view. Local mode uses private local Branespace record truth and host-local semantic projection. The optional Supabase mode makes one configured remote database authoritative and performs gte-small embedding plus HNSW cosine retrieval inside that authority without synchronization, local mirroring, or host fallback. The browser view remains sandboxed. Install this development checkout from the explicit local plugin source root.',
   'trusted-native',
   'official',
-  '0.7.4',
+  '0.7.5',
   'alpha',
   'AGPL-3.0-only',
   NULL,
@@ -70,7 +70,7 @@ INSERT INTO plugins (
   'published',
   'ai.branespace.crm.simple simple crm local-first optional supabase remote authority authority-local semantic relevance embeddings gte-small pgvector hnsw cosine accounts contacts relationships opportunities activities pipeline canonical records declarative crud forms sandboxed application view trusted backend crm & erp productivity ui visualization',
   '2026-08-29T00:00:00.000Z',
-  '2026-09-04T00:00:00.000Z'
+  '2026-12-16T00:00:00.000Z'
 )
 ON CONFLICT(id) DO UPDATE SET
   slug = excluded.slug,
@@ -120,7 +120,7 @@ INSERT INTO plugin_contributions (
 ) VALUES
   ('ai.branespace.crm.simple', 'domain-record-type', 6, 'CRM record types'),
   ('ai.branespace.crm.simple', 'presentation', 21, 'CRM CRUD forms'),
-  ('ai.branespace.crm.simple', 'view', 3, 'Sandboxed Simple CRM application'),
+  ('ai.branespace.crm.simple', 'view', 4, 'Sandboxed Simple CRM application'),
   ('ai.branespace.crm.simple', 'external-authority-provider', 1, 'Optional Supabase CRM authority'),
   ('ai.branespace.crm.simple', 'semantic-facet', 23, 'Mode-independent CRM semantic facets'),
   ('ai.branespace.crm.simple', 'relevance-provider', 1, 'Supabase authority-local semantic relevance');
@@ -132,14 +132,14 @@ INSERT INTO plugin_versions (
   signature_status, compatibility_json, status
 ) VALUES (
   'ai.branespace.crm.simple',
-  '0.7.4',
+  '0.7.5',
   'alpha',
-  '2026-09-04T00:00:00.000Z',
-  'Adds mode-independent semantic facets and an authority-local Supabase gte-small/pgvector HNSW relevance projection with durable checkpointing, content-free readiness, and no local mirror or fallback. Install from the explicit plugin source root; Registry acquisition is unavailable.',
-  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.7.4","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"trusted-native","summary":"A local-first CRM with optional Supabase record authority and authority-local semantic relevance.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":["backend.trusted-native","domain.records.external-authority","network.configured-supabase","relevance.query.remote","secrets.supabase"],"dependencies":[]}',
-  'bed448d9995244fd8885e6d403d0c5ada30bd86e03ca6cd36ca2ede776c94567',
-  'development-unavailable/ai.branespace.crm.simple/0.7.4',
-  '0b71e168c9bf815b0d6f6a28fea8880f611b77f81f9a34afd48393fc42e537fa',
+  '2026-12-16T00:00:00.000Z',
+  'Improves local query result views. Install from the explicit plugin source root; Registry acquisition is unavailable.',
+  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.7.5","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"trusted-native","summary":"A local-first CRM with optional Supabase record authority and authority-local semantic relevance.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":["backend.trusted-native","domain.records.external-authority","network.configured-supabase","relevance.query.remote","secrets.supabase"],"dependencies":[]}',
+  '687a5be9aa1cdb6fc064d9d5b7bb8f5a2ca41c130d5a53dfcd7cbc3f01c64fca',
+  'development-unavailable/ai.branespace.crm.simple/0.7.5',
+  'a7694bbb0eba5a422b41740cad908d79231c1cd3f4e11a47345856908f7377e5',
   0,
   'prototype-unsigned',
   '{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]}',
@@ -148,8 +148,8 @@ INSERT INTO plugin_versions (
 
 INSERT INTO registry_metadata (key, value, updated_at) VALUES (
   'catalog_revision',
-  'local-rnd-2026-09-04.crm-simple.9',
-  '2026-09-04T00:00:00.000Z'
+  'local-rnd-2026-12-16.crm-simple.0.7.5',
+  '2026-12-16T00:00:00.000Z'
 )
 ON CONFLICT(key) DO UPDATE SET
   value = excluded.value,

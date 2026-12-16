@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.erp.simple",
   "name": "Simple ERP",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "feature",
   "entrypoints": {
     "python": "erp_remote_authority:register"
@@ -36,8 +36,8 @@
         "contract_references": [
           {
             "steward_plugin_id": "ai.branespace.erp.simple",
-            "contract_id": "erp.records.dml.v1",
-            "contract_digest": "sha256:14c162de8ce2830cec9db269307f835aa586497e81b4405a1f69d2892f1659d7"
+            "contract_id": "erp.records.dml.v2",
+            "contract_digest": "sha256:078273c689f01a0c6a574c3f56fde36546cccd7e5e65703e6a5996004ed1c98a"
           }
         ]
       }
@@ -45,12 +45,12 @@
     "requires": [],
     "contracts": [
       {
-        "contract_id": "erp.records.dml.v1",
+        "contract_id": "erp.records.dml.v2",
         "capability_name": "erp.records.dml",
         "semantic_profile": {
-          "profile_id": "erp.records.dml.semantics.v1",
+          "profile_id": "erp.records.dml.semantics.v2",
           "media_type": "text/markdown;charset=utf-8",
-          "document": "One bounded logical_record_dml.v1 statement for activated same-plugin records. Schema discovery exposes declared metadata; select scans at most 50 active records per window through authoritative reads with exact corpus revision. Predicates, outgoing reference traversal and window ordering are plugin owned. Insert, full replacement update and logical deletion use host-owned canonical CRUD and exact expected revisions. Neither SQL nor raw database access is supported. All operations carry write-risk per-operation approval. No mutation is retried; incomplete scans and uncertain effects remain explicit."
+          "document": "One bounded logical_record_dml.v1 statement for activated same-plugin records. Schema discovery exposes declared metadata; select scans at most 50 active records per window through authoritative reads with exact corpus revision. Predicates, outgoing reference traversal and window ordering are plugin owned. Insert, full replacement update and logical deletion use host-owned canonical CRUD and exact expected revisions. Neither SQL nor raw database access is supported. All operations carry write-risk per-operation approval. Never retry a mutation. Incomplete scans and uncertain effects remain explicit. Only a successful select supplies presentation_json for a read-only local view of the returned window with its coverage, omitted columns and record labels. The model receives only result_json. All other operations return an empty presentation_json string."
         },
         "request_schema": {
           "schema_id": "erp.records.dml.request.v1",
@@ -76,7 +76,7 @@
           }
         },
         "response_schema": {
-          "schema_id": "erp.records.dml.response.v1",
+          "schema_id": "erp.records.dml.response.v2",
           "schema_language": "branespace.closed_json_schema.v1",
           "schema": {
             "type": "object",
@@ -89,11 +89,16 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 65536
+              },
+              "presentation_json": {
+                "type": "string",
+                "maxLength": 32768
               }
             },
             "required": [
               "schema_version",
-              "result_json"
+              "result_json",
+              "presentation_json"
             ],
             "additionalProperties": false
           }
@@ -234,6 +239,8 @@
     "web/simple_erp.css",
     "web/contextual.js",
     "web/contextual.css",
+    "web/query_result.js",
+    "web/query_result.css",
     "supabase/config.toml",
     "supabase/functions/_shared/erp_semantic_runtime.ts",
     "supabase/functions/_shared/erp_semantic_query_loop.ts",
@@ -248,8 +255,10 @@
     "erp_dml/contracts.py",
     "erp_dml/language.py",
     "erp_dml/operations.py",
+    "erp_dml/presentation.py",
     "supabase/migrations/20260926221900_plugin_dml_release.sql",
-    "supabase/migrations/20260927095401_relevance_cosine_contract.sql"
+    "supabase/migrations/20260927095401_relevance_cosine_contract.sql",
+    "supabase/migrations/20261216000001_query_result_release.sql"
   ],
   "provider_runtime_artifacts": [
     {
@@ -274,8 +283,10 @@
         "erp_dml/contracts.py",
         "erp_dml/language.py",
         "erp_dml/operations.py",
+        "erp_dml/presentation.py",
         "supabase/migrations/20260926221900_plugin_dml_release.sql",
-        "supabase/migrations/20260927095401_relevance_cosine_contract.sql"
+        "supabase/migrations/20260927095401_relevance_cosine_contract.sql",
+        "supabase/migrations/20261216000001_query_result_release.sql"
       ]
     }
   ],
@@ -3054,6 +3065,27 @@
           "record_type_id": "erp.stock_position.v1"
         }
       ]
+    },
+    {
+      "view_type_id": "erp.simple.query_result.contextual.v1",
+      "title": "ERP query chart",
+      "description": "Explore the returned ERP rows in an interactive chart and sortable table.",
+      "script_path": "web/query_result.js",
+      "style_path": "web/query_result.css",
+      "bridge_version": 4,
+      "placement": "contextual",
+      "record_access": [],
+      "operation_access": [],
+      "tool_result_access": {
+        "provider_id": "ai.branespace.erp.simple.dml",
+        "capability_name": "erp.records.dml",
+        "contract_reference": {
+          "steward_plugin_id": "ai.branespace.erp.simple",
+          "contract_id": "erp.records.dml.v2",
+          "contract_digest": "sha256:078273c689f01a0c6a574c3f56fde36546cccd7e5e65703e6a5996004ed1c98a"
+        },
+        "response_field": "presentation_json"
+      }
     }
   ]
 }

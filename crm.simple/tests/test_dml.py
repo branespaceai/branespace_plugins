@@ -8,10 +8,13 @@ from unittest.mock import patch
 from uuid import UUID
 
 from branespace.kernel.domain.substrate.json_values import freeze_json_like
+from branespace.plugin_api.runtime.agent_tool_contributions_v1 import AgentToolContractFamily
 
 from crm_dml import handle
+from crm_dml.contracts import PLUGIN_ID, declaration
 from crm_dml.language import DmlRejected, encode, parse
 from crm_dml.operations import execute
+from crm_dml.presentation import selection_presentation
 
 
 class Service:
@@ -112,6 +115,63 @@ def select(service, **kwargs):
 
 
 class DmlTests(unittest.TestCase):
+    def test_escaped_view_fits_remaining_sdk_response_without_losing_projected_rows(self):
+        service = Service(50)
+        for row in service.people:
+            row["document"] = {"name": '"' * 50, "score": 5, "notes": "a" * 800}
+        command = {"operation": "select", "record_type_id": "person.v1", "limit": 50}
+        response = handle(
+            SimpleNamespace(payload={"statement_json": json.dumps(command)}), ReportContext(service)
+        )
+        family = AgentToolContractFamily.from_declaration(
+            declaration(), steward_plugin_id=PLUGIN_ID
+        )
+        self.assertEqual(
+            family.response_projection.project_result(response),
+            {"result_json": response["result_json"]},
+        )
+        self.assertEqual(len(json.loads(response["result_json"])["rows"]), 50)
+        view = json.loads(response["presentation_json"])
+        self.assertTrue(view["truncated"])
+        self.assertEqual(view["selected_count"], 50)
+        self.assertGreater(len(view["rows"]), 0)
+        for row in service.people:
+            row["document"] = {"name": "x", "status": "active", "notes": "L\n" * 128}
+        raw = selection_presentation(select(service, limit=50))
+        self.assertTrue(json.loads(raw)["truncated"])
+        self.assertLessEqual(len(raw.replace("\\n", "\\u000a").encode()), 24 * 1024)
+
+    def test_total_contacts_and_filtered_zero_keep_the_same_scan_but_different_cards(self):
+        service = Service(2)
+        catalog = service.describe()
+        contact = catalog["record_types"][0]
+        contact["record_type_id"] = "crm.contact.v2"
+        contact["record_schema"]["properties"]["lifecycle_stage"] = {}
+        contact["display"] = {"label_field": "/full_name"}
+        for row, stage in zip(service.people, ("lead", "customer"), strict=True):
+            row["label"] = row["document"]["name"]
+            row["document"]["lifecycle_stage"] = stage
+        service.describe = lambda: catalog
+        query = {
+            "operation": "select",
+            "record_type_id": "crm.contact.v2",
+            "fields": ["lifecycle_stage"],
+            "limit": 50,
+        }
+        for extra, count in (
+            ({}, 2),
+            ({"where": {"field": "lifecycle_stage", "op": "eq", "value": "active"}}, 0),
+        ):
+            response = handle(
+                SimpleNamespace(payload={"statement_json": json.dumps(query | extra)}),
+                ReportContext(service),
+            )
+            card = json.loads(response["presentation_json"])
+            self.assertEqual((card["scanned"], card["matched_in_window"]), (2, count))
+            self.assertEqual(len(card["rows"]), count)
+            self.assertEqual(len(json.loads(response["result_json"])["rows"]), count)
+            self.assertNotIn("Mr. Bean", response["result_json"])
+
     def test_card_uses_the_declared_name_from_the_selected_revision_without_extra_reads(self):
         service = Service()
         catalog = service.describe()

@@ -25,7 +25,21 @@ class DmlReleaseTests(unittest.TestCase):
             item for item in manifest["capabilities"]["provides"] if item["name"] == CAPABILITY
         )
         self.assertEqual(dml["risk_class"], "high")
-        self.assertEqual(dml["contract_references"][0]["contract_digest"], CONTRACT_DIGEST)
+        (reference,) = dml["contract_references"]
+        self.assertEqual(reference["contract_digest"], CONTRACT_DIGEST)
+        self.assertEqual(reference["contract_id"], family.policy.payload["contract_id"])
+        self.assertEqual(
+            family.response_projection.payload["model_disclosable_fields"], ["result_json"]
+        )
+        self.assertEqual(
+            manifest["view_types"][-1]["tool_result_access"],
+            {
+                "provider_id": PLUGIN_ID + ".dml",
+                "capability_name": CAPABILITY,
+                "contract_reference": reference,
+                "response_field": "presentation_json",
+            },
+        )
         self.assertEqual(
             set(RECORD_TYPES), {item["record_type_id"] for item in manifest["domain_record_types"]}
         )

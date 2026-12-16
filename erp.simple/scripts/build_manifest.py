@@ -12,7 +12,7 @@ from erp_dml.contracts import CONTRACT_DIGEST  # noqa: E402
 from erp_dml.contracts import package as dml_package  # noqa: E402
 
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 PLUGIN_ID = "ai.branespace.erp.simple"
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
@@ -554,6 +554,8 @@ def build_manifest() -> dict[str, Any]:
         "web/simple_erp.css",
         "web/contextual.js",
         "web/contextual.css",
+        "web/query_result.js",
+        "web/query_result.css",
         "supabase/config.toml",
         "supabase/functions/_shared/erp_semantic_runtime.ts",
         "supabase/functions/_shared/erp_semantic_query_loop.ts",
@@ -733,23 +735,44 @@ def build_manifest() -> dict[str, Any]:
         "erp_dml/contracts.py",
         "erp_dml/language.py",
         "erp_dml/operations.py",
+        "erp_dml/presentation.py",
         "supabase/migrations/20260926221900_plugin_dml_release.sql",
         "supabase/migrations/20260927095401_relevance_cosine_contract.sql",
+        "supabase/migrations/20261216000001_query_result_release.sql",
     ]
     manifest["runtime_artifacts"].extend(artifacts)
     manifest["provider_runtime_artifacts"][0]["artifact_paths"].extend(artifacts)
-    manifest["capabilities"]["contracts"] = [dml_package()]
+    contract = dml_package()
+    reference = {
+        "steward_plugin_id": PLUGIN_ID,
+        "contract_id": contract["contract_id"],
+        "contract_digest": CONTRACT_DIGEST,
+    }
+    manifest["capabilities"]["contracts"] = [contract]
     manifest["capabilities"]["provides"].append(
         {
-            "name": "erp.records.dml",
+            "name": contract["capability_name"],
             "risk_class": "high",
-            "contract_references": [
-                {
-                    "steward_plugin_id": PLUGIN_ID,
-                    "contract_id": "erp.records.dml.v1",
-                    "contract_digest": CONTRACT_DIGEST,
-                }
-            ],
+            "contract_references": [reference],
+        }
+    )
+    manifest["view_types"].append(
+        {
+            "view_type_id": "erp.simple.query_result.contextual.v1",
+            "title": "ERP query chart",
+            "description": "Explore the returned ERP rows in an interactive chart and sortable table.",
+            "script_path": "web/query_result.js",
+            "style_path": "web/query_result.css",
+            "bridge_version": 4,
+            "placement": "contextual",
+            "record_access": [],
+            "operation_access": [],
+            "tool_result_access": {
+                "provider_id": PLUGIN_ID + ".dml",
+                "capability_name": contract["capability_name"],
+                "contract_reference": reference,
+                "response_field": "presentation_json",
+            },
         }
     )
     return manifest

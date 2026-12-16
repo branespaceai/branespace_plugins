@@ -19,7 +19,7 @@ from .language import (
 )
 
 
-def execute(statement: str, service: Any) -> dict[str, Any]:
+def execute(statement: str, service: Any, *, labels=None) -> dict[str, Any]:
     command = parse(statement)
     catalog = service.describe()
     definitions = {item["record_type_id"]: item for item in catalog["record_types"]}
@@ -35,7 +35,15 @@ def execute(statement: str, service: Any) -> dict[str, Any]:
             "dml": language_description(),
         }
     if operation == "select":
-        return Selection(service, definitions, command).execute()
+        selection = Selection(service, definitions, command)
+        result = selection.execute()
+        field = definitions[record_type].get("display", {}).get("label_field")
+        if labels is not None and isinstance(field, str):
+            # Use only the exact reads selected from this window, never a later lookup.
+            for row in result["rows"]:
+                original = selection.cache[record_type, row["record_id"]]
+                labels[row["record_id"]] = (field, original.get("label"))
+        return result
     arguments = {key: value for key, value in command.items() if key != "operation"}
     # Host schema/reference checks, current authority, durable action identity and
     # compare-and-set belong to the existing record service. Never retry here.

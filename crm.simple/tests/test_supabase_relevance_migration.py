@@ -576,6 +576,22 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
                 "'score', jsonb_build_object('metric', 'cosine_similarity',",
             )
         )
+        migrations = REPOSITORY_ROOT / "supabase/migrations"
+        typed = next(migrations.glob("*_typed_report_history_generation_3.sql")).read_text()
+        release = next(migrations.glob("*_query_result_ui_release.sql")).read_text()
+        version = json.loads((REPOSITORY_ROOT / "plugin.json").read_text())["version"]
+        self.assertIn(f"quote_literal('0.7.4'), pg_catalog.quote_literal('{version}')", release)
+
+        def apply_replacements(sql, body):
+            replacements = sql.split(") as replacements(before, after)", 1)[0].rsplit(
+                "for v_replace in select * from (values", 1
+            )[1]
+            for first, second in re.findall(
+                r"\('((?:[^']|'')*)', '((?:[^']|'')*)'\)", replacements
+            ):
+                body = body.replace(first.replace("''", "'"), second.replace("''", "'"))
+            return body
+
         entries = re.findall(
             r"\('(branespace_crm_[^']+)', '([a-f0-9]{64})', '([a-f0-9]{64})'\)", source
         )
@@ -585,14 +601,16 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(body.encode()).hexdigest(), before)
             if "readiness" in signature or "query_" in signature:
                 self.assertIn(before, cosine)
-            replacements = source.split(") as replacements(before, after)", 1)[0].rsplit(
-                "for v_replace in select * from (values", 1
-            )[1]
-            for first, second in re.findall(
-                r"\('((?:[^']|'')*)', '((?:[^']|'')*)'\)", replacements
-            ):
-                body = body.replace(first.replace("''", "'"), second.replace("''", "'"))
+            body = apply_replacements(source, body)
             self.assertEqual(hashlib.sha256(body.encode()).hexdigest(), after)
+            if "readiness" in signature or "preflight_receipt" in signature:
+                current = apply_replacements(typed, body)
+                previous = current.replace("'0.7.0'", "'0.7.4'")
+                updated = current.replace("'0.7.0'", f"'{version}'")
+                self.assertNotEqual(updated, previous)
+                old_digest = hashlib.sha256(previous.encode()).hexdigest()
+                new_digest = hashlib.sha256(updated.encode()).hexdigest()
+                self.assertIn(f"('{signature}', '{old_digest}', '{new_digest}')", release)
             if "assert_fence" in signature:
                 self.assertIn("metadata.plugin_version = '0.7.0'", body)
             else:

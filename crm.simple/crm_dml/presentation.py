@@ -1,68 +1,76 @@
-"""Read-only visualization payloads from the exact returned SELECT window."""
+"""Private, read-only view data from the exact returned SELECT window."""
 
-from .language import encode, plain
+import re
+
+from .language import MAX_RESULT_BYTES, encode
 
 MAX_BYTES = 24 * 1024
 
 
-def selection_presentation(result, names=None):
+def _scalar(value):
+    return (
+        value is None
+        or type(value) is bool
+        or (type(value) is int and abs(value) <= 9_007_199_254_740_991)
+        or (type(value) is str and len(value) <= 256)
+    )
+
+
+def selection_presentation(result, names=None, *, wire_budget=MAX_RESULT_BYTES):
     if result.get("status") != "completed" or "rows" not in result:
         return ""
-    source = result["rows"]
-    fields = sorted({key for row in source for key in row["document"]})
-    # Bound display complexity without silently abbreviating or merging values.
-    eligible = [
-        field
-        for field in fields
-        if all(
-            row["document"].get(field) is None
-            or type(row["document"].get(field)) is bool
-            or (
-                type(row["document"].get(field)) is int
-                and abs(row["document"][field]) <= 9_007_199_254_740_991
-            )
-            or (type(row["document"].get(field)) is str and len(row["document"][field]) <= 256)
-            for row in source
-        )
-    ]
-    selected = eligible[:12]
-    value = {
+    rows = result["rows"]
+    fields = sorted({key for row in rows for key in row["document"]})
+    columns = [key for key in fields if all(_scalar(row["document"].get(key)) for row in rows)][:12]
+    view = {
         "schema_version": 1,
         "record_type_id": result["record_type_id"],
-        "columns": selected,
-        "omitted_columns": [field for field in fields if field not in selected],
+        "columns": columns,
+        "omitted_columns": [key for key in fields if key not in columns],
         "rows": [],
         "source_corpus_revision": result["corpus_revision"],
         "scanned": result["scanned"],
         "matched_in_window": result["matched_in_window"],
-        "selected_count": len(source),
+        "selected_count": len(rows),
         "scan_complete": result["scan_complete"],
         "has_more": result["next"] is not None,
         "truncated": False,
     }
-    for row in source[:50]:
+    remaining = MAX_BYTES
+
+    def reserve(fragment):
+        # The snapshot is JSON inside a JSON string. Count both byte limits.
+        nonlocal remaining, wire_budget
+        # Core stores control escapes as six bytes. Ignore literal backslashes.
+        size = len(fragment.encode()) + 4 * len(
+            re.findall(r"\\[bfnrt]", fragment.replace("\\\\", ""))
+        )
+        escaped = len(encode(fragment).encode()) - 2
+        if size > remaining or escaped > wire_budget:
+            return False
+        remaining -= size
+        wire_budget -= escaped
+        return True
+
+    if not reserve(encode(view)):
+        return ""
+    for row in rows[:50]:
         captured = {
             "record_id": row["record_id"],
             "revision": row["revision"],
-            "values": {field: plain(row["document"].get(field)) for field in selected},
+            "values": {key: row["document"].get(key) for key in columns},
         }
-        value["rows"].append(captured)
-        if len(encode(value).encode("utf-8")) > MAX_BYTES:
-            value["rows"].pop()
+        if not reserve(("," if view["rows"] else "") + encode(captured)):
             break
-    value["truncated"] = len(value["rows"]) != len(source)
-    # Preserve every projected row that fits before spending space on display names.
-    remaining = MAX_BYTES - len(encode(value).encode("utf-8"))
-    for captured in value["rows"] if names else ():
+        view["rows"].append(captured)
+    view["truncated"] = len(view["rows"]) != len(rows)
+    # Spend space on unprojected display labels only after fitting the selected rows.
+    for captured in view["rows"] if names else ():
         selector, label = names.get(captured["record_id"], ("", None))
-        if (
-            selector.removeprefix("/") in selected
-            or not isinstance(label, str)
-            or not 0 < len(label) <= 256
+        if selector.removeprefix("/") in columns or not (
+            isinstance(label, str) and 0 < len(label) <= 256
         ):
             continue
-        extra = len(encode({"record_label": label}).encode("utf-8")) - 1
-        if extra <= remaining:
+        if reserve("," + encode({"record_label": label})[1:-1]):
             captured["record_label"] = label
-            remaining -= extra
-    return encode(value)
+    return encode(view)

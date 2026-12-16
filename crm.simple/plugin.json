@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.crm.simple",
   "name": "Simple CRM",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "type": "feature",
   "entrypoints": {
     "python": "crm_remote_authority:register"
@@ -250,6 +250,7 @@
     "supabase/migrations/20261126004106_query_result_search_release.sql",
     "supabase/migrations/20261126012703_query_result_record_names.sql",
     "supabase/migrations/20261126215159_query_result_display_names.sql",
+    "supabase/migrations/20261216000002_query_result_ui_release.sql",
     "crm_dml/presentation.py",
     "web/query_result.js",
     "web/query_result.css",
@@ -287,6 +288,7 @@
         "supabase/migrations/20261126004106_query_result_search_release.sql",
         "supabase/migrations/20261126012703_query_result_record_names.sql",
         "supabase/migrations/20261126215159_query_result_display_names.sql",
+        "supabase/migrations/20261216000002_query_result_ui_release.sql",
         "crm_dml/presentation.py",
         "crm_dml/report_query.py"
       ]

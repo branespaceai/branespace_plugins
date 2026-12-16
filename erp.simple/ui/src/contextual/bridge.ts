@@ -6,7 +6,7 @@ export interface ContextBridge { ready(): boolean; request(method: string, field
 export const protocol = "branespace.sandbox_view.bridge.v3";
 export function object(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
 function keys(value: object, expected: string[]): boolean { return Object.keys(value).sort().join() === [...expected].sort().join(); }
-export function createContextBridge(viewTypeId: string): ContextBridge {
+export function createContextBridge(viewTypeId: string, protocol = "branespace.sandbox_view.bridge.v3"): ContextBridge {
   let port: MessagePort | undefined;
   let nonce = "";
   let sequence = 0;

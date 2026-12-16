@@ -79,7 +79,7 @@ class ManifestContractTests(unittest.TestCase):
         value = manifest()
 
         self.assertEqual(value["id"], PLUGIN_ID)
-        self.assertEqual(value["version"], "0.4.0")
+        self.assertEqual(value["version"], "0.4.1")
         self.assertEqual(value["type"], "feature")
         self.assertEqual(value["entrypoints"], {"python": "erp_remote_authority:register"})
         self.assertEqual(
@@ -94,6 +94,8 @@ class ManifestContractTests(unittest.TestCase):
                 "web/simple_erp.css",
                 "web/contextual.js",
                 "web/contextual.css",
+                "web/query_result.js",
+                "web/query_result.css",
                 "supabase/config.toml",
                 "supabase/functions/_shared/erp_semantic_runtime.ts",
                 "supabase/functions/_shared/erp_semantic_query_loop.ts",
@@ -108,8 +110,10 @@ class ManifestContractTests(unittest.TestCase):
                 "erp_dml/contracts.py",
                 "erp_dml/language.py",
                 "erp_dml/operations.py",
+                "erp_dml/presentation.py",
                 "supabase/migrations/20260926221900_plugin_dml_release.sql",
                 "supabase/migrations/20260927095401_relevance_cosine_contract.sql",
+                "supabase/migrations/20261216000001_query_result_release.sql",
             ],
         )
         self.assertEqual(
@@ -137,8 +141,10 @@ class ManifestContractTests(unittest.TestCase):
                         "erp_dml/contracts.py",
                         "erp_dml/language.py",
                         "erp_dml/operations.py",
+                        "erp_dml/presentation.py",
                         "supabase/migrations/20260926221900_plugin_dml_release.sql",
                         "supabase/migrations/20260927095401_relevance_cosine_contract.sql",
+                        "supabase/migrations/20261216000001_query_result_release.sql",
                     ],
                 }
             ],
@@ -583,7 +589,7 @@ class ManifestContractTests(unittest.TestCase):
         registry_value = json.loads(registry_manifest)
 
         self.assertEqual(registry_value["id"], PLUGIN_ID)
-        self.assertEqual(registry_value["version"], "0.4.0")
+        self.assertEqual(registry_value["version"], "0.4.1")
         self.assertEqual(registry_value["publisher"], "ai.branespace")
         self.assertEqual(registry_value["license"], "AGPL-3.0-only")
         self.assertEqual(registry_value["trust"], "trusted-native")
@@ -605,9 +611,9 @@ class ManifestContractTests(unittest.TestCase):
         self.assertIn('viewBox="0 0 64 64"', icon)
         self.assertNotIn("<script", icon.casefold())
         self.assertIn(hashlib.sha256(registry_manifest.encode()).hexdigest(), listing)
-        sentinel = b"development-unavailable:ai.branespace.erp.simple@0.4.0"
+        sentinel = b"development-unavailable:ai.branespace.erp.simple@0.4.1"
         self.assertIn(hashlib.sha256(sentinel).hexdigest(), listing)
-        self.assertIn("development-unavailable/ai.branespace.erp.simple/0.4.0", listing)
+        self.assertIn("development-unavailable/ai.branespace.erp.simple/0.4.1", listing)
         self.assertIn("'trusted-native'", listing)
         for permission in registry_value["permissions"]:
             self.assertIn(f"'{permission}'", listing)

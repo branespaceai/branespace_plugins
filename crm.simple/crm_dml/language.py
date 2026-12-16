@@ -26,6 +26,12 @@ COMPARISONS = (
     "is_null",
 )
 MISSING = object()
+COUNT_GUIDANCE = (
+    'For total contacts use {"operation":"select","record_type_id":"crm.contact.v2",'
+    '"fields":["lifecycle_stage"],"limit":50}. Omit where unless a filter is requested. '
+    "Active records already exclude deleted entries. Follow next unchanged until null. "
+    "Count each returned row once, never scanned or repeated matched_in_window counts."
+)
 
 
 class DmlRejected(ValueError):
@@ -299,6 +305,7 @@ def language_description() -> dict[str, Any]:
             "reduce the window to fit 64 host calls. Order applies within that window. "
             "Follow next unchanged until null before claiming exhaustive results."
         ),
+        "counting": COUNT_GUIDANCE,
         "mutations": (
             "One record per statement. Update completely replaces the document at "
             "expected_revision. Delete is a logical tombstone. Never retry an uncertain outcome."

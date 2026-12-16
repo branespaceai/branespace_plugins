@@ -1,0 +1,30 @@
+body { margin: 0; background: var(--br-canvas); color: var(--br-text); font: .85rem/1.45 var(--br-font-ui); }
+main { margin-inline: auto; padding: .75rem; max-width: 62rem; }
+header, .controls, .filter { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+header, .filter { justify-content: space-between; margin-block-end: .65rem; }
+h1 { margin: 0; font-size: 1.0625rem; font-weight: 600; }
+h1 span { color: var(--br-text-muted); margin-inline-start: .25rem; font-variant-numeric: tabular-nums; }
+.controls { margin-block: .8rem; }
+.controls > * { flex: 1 1 12rem; min-width: 0; }
+.controls > :first-child { flex-grow: 2; }
+.br-tab-panel { padding: 0; }
+.bar .open-rows { color: var(--br-text-muted); transform: rotate(-90deg); }
+.bars, .grid { background: var(--br-inset); border: 1px solid var(--br-border); border-radius: var(--br-radius-panel); }
+.bars { padding: .35rem; }
+.bars .bar { width: 100%; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 4fr) 2rem .9rem; gap: .8rem; padding: .65rem; text-align: start; height: auto; }
+.bar > span:first-child { white-space: normal; overflow-wrap: anywhere; }
+.bar strong { justify-self: end; font-variant-numeric: tabular-nums; }
+.track, .track span { display: block; height: .6rem; border-radius: 1rem; background: var(--br-border); }
+.track span { background: var(--br-accent); }
+.grid { overflow: auto; max-height: 28rem; }
+table { border-collapse: collapse; width: 100%; font-size: .8rem; }
+th, td { text-align: start; padding: .55rem .75rem; min-width: 7rem; max-width: 24rem; overflow-wrap: anywhere; }
+th { position: sticky; top: 0; padding: .15rem 0; background: var(--br-inset); white-space: nowrap; }
+td { border-top: 1px solid var(--br-border); }
+td:first-child { font-weight: 550; }
+tbody tr:nth-child(odd) { background: var(--br-canvas); }
+.empty { padding-block: 1.5rem; color: var(--br-text-muted); text-align: center; }
+footer:not(:empty) { margin-top: .55rem; }
+@media (max-width: 440px) {
+  .bars .bar { grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) 1.6rem .8rem; gap: .45rem; }
+}

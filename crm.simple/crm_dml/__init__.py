@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .contracts import register as register_contract
-from .language import DmlRejected, encode
+from .language import MAX_RESULT_BYTES, DmlRejected, encode
 from .operations import execute
 from .presentation import selection_presentation
 
@@ -44,8 +44,13 @@ def handle(request, context):
         response = {
             "schema_version": 1,
             "result_json": encode(result),
-            "presentation_json": selection_presentation(result, presentation_names),
+            "presentation_json": "",
         }
+        if "rows" in result:
+            wire_budget = MAX_RESULT_BYTES - len(encode(response).encode())
+            response["presentation_json"] = selection_presentation(
+                result, presentation_names, wire_budget=wire_budget
+            )
     except DmlRejected as failure:
         if certainty != "no_effect":
             raise

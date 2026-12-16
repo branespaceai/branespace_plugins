@@ -6,10 +6,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from branespace.kernel.domain.substrate.json_values import freeze_json_like
+from branespace.plugin_api.runtime.agent_tool_contributions_v1 import AgentToolContractFamily
 
 from erp_dml import handle
+from erp_dml.contracts import PLUGIN_ID, declaration
 from erp_dml.language import DmlRejected, encode, parse
 from erp_dml.operations import execute
+from erp_dml.presentation import selection_presentation
 
 
 class Service:
@@ -44,6 +47,7 @@ class Service:
             "record_types": [
                 {
                     "record_type_id": "person.v1",
+                    "display": {"label_field": "/name"},
                     "record_schema": {
                         "properties": {
                             name: {} for name in ("name", "account_id", "score", "notes", "tags")
@@ -109,27 +113,29 @@ def select(service, **kwargs):
     )
 
 
+class Context:
+    def __init__(self, service):
+        self.service, self.receipts = service, []
+
+    def invoke(self, service_id, payload):
+        self.assert_service_id = service_id
+        values = dict(payload)
+        operation = values.pop("operation")
+        if operation == "query":
+            values.setdefault("cursor", None)
+        result = getattr(self.service, operation)(**values)
+        return freeze_json_like({"record": result} if operation == "read" else result)
+
+    def complete(self, receipt):
+        self.receipts.append(receipt)
+
+
 class DmlTests(unittest.TestCase):
     def test_generic_sdk_completion_matches_reads_writes_and_uncertainty(self):
-        class Context:
-            def __init__(self, service):
-                self.service, self.receipts = service, []
-
-            def invoke(self, service_id, payload):
-                self.assert_service_id = service_id
-                values = dict(payload)
-                operation = values.pop("operation")
-                if operation == "query":
-                    values.setdefault("cursor", None)
-                result = getattr(self.service, operation)(**values)
-                return freeze_json_like({"record": result} if operation == "read" else result)
-
-            def complete(self, receipt):
-                self.receipts.append(receipt)
-
         for operation, state, certainty in (
             ("schema", "created", "no_effect"),
             ("select", "created", "no_effect"),
+            ("unknown", "created", "no_effect"),
             ("insert", "created", "confirmed"),
             ("insert", "revision_conflict", "no_effect"),
         ):
@@ -138,9 +144,11 @@ class DmlTests(unittest.TestCase):
             context = Context(service)
             command = {"operation": operation}
             if operation == "select":
+                service.people[0]["label"] = "Mr. Bean"
                 command.update(
                     record_type_id="person.v1",
                     where={"field": "tags", "op": "contains", "value": "client"},
+                    fields=["score"],
                 )
             if operation == "insert":
                 command.update(record_type_id="person.v1", document={"name": "New"})
@@ -149,8 +157,27 @@ class DmlTests(unittest.TestCase):
             )
             self.assertEqual(response["schema_version"], 1)
             if operation == "select":
-                self.assertEqual(len(json.loads(response["result_json"])["rows"]), 1)
-            self.assertEqual(context.assert_service_id, "domain.records.service.v1")
+                self.assertNotIn("Mr. Bean", response["result_json"])
+                view = json.loads(response["presentation_json"])
+                self.assertEqual(
+                    view["rows"],
+                    [
+                        {
+                            "record_id": "person-0000",
+                            "revision": 1,
+                            "record_label": "Mr. Bean",
+                            "values": {"score": 0},
+                        }
+                    ],
+                )
+                self.assertEqual([op for op, _ in service.calls], ["query", "read", "query"])
+            else:
+                self.assertEqual(response["presentation_json"], "")
+            if operation == "unknown":
+                self.assertEqual(json.loads(response["result_json"])["status"], "rejected")
+                self.assertFalse(hasattr(context, "assert_service_id"))
+            else:
+                self.assertEqual(context.assert_service_id, "domain.records.service.v1")
             self.assertEqual(len(context.receipts), 1)
             self.assertEqual(context.receipts[0]["effect_certainty"], certainty)
         service = Service()
@@ -184,6 +211,78 @@ class DmlTests(unittest.TestCase):
             )
         self.assertEqual(context.receipts, [])
         self.assertEqual([call[0] for call in service.calls], ["create"])
+
+    def test_view_covers_exact_window_and_empty_selection_without_exposing_cursor(self):
+        for size in (0, 55):
+            with self.subTest(size=size):
+                result = select(Service(size), fields=["tags"], limit=50)
+                view = json.loads(selection_presentation(result))
+                self.assertEqual(view["selected_count"], min(size, 50))
+                self.assertEqual(view["scan_complete"], size == 0)
+                self.assertEqual(view["has_more"], size > 50)
+                self.assertFalse(view["truncated"])
+                self.assertNotIn("next", view)
+                self.assertEqual(view["source_corpus_revision"], 7)
+                self.assertEqual(view["columns"], [])
+                self.assertEqual(view["omitted_columns"], ["tags"] if size else [])
+                self.assertEqual(
+                    view["rows"],
+                    [
+                        {"record_id": row["record_id"], "revision": row["revision"], "values": {}}
+                        for row in result["rows"]
+                    ],
+                )
+
+    def test_view_limits_are_utf8_bytes_and_labels_never_displace_rows(self):
+        result = select(Service(50), limit=50)
+        labels = {}
+        for row in result["rows"]:
+            row["document"] = {
+                **{f"field{i:02}": "雨" * 25 for i in range(13)},
+                "nested": ["unavailable"],
+                "long": "x" * 257,
+                "unsafe": 2**53,
+            }
+            labels[row["record_id"]] = ("/name", "界" * 256)
+        raw = selection_presentation(result, labels)
+        view = json.loads(raw)
+        self.assertLessEqual(len(raw.encode()), 24 * 1024)
+        self.assertEqual(len(view["columns"]), 12)
+        self.assertEqual(view["omitted_columns"], ["field12", "long", "nested", "unsafe"])
+        self.assertTrue(view["truncated"])
+        self.assertEqual(view["selected_count"], 50)
+        self.assertGreater(len(view["rows"]), 0)
+        self.assertLess(len(view["rows"]), 50)
+        self.assertEqual(
+            [row["record_id"] for row in view["rows"]],
+            [row["record_id"] for row in json.loads(selection_presentation(result))["rows"]],
+        )
+
+    def test_escaped_view_fits_remaining_sdk_response_without_losing_projected_rows(self):
+        service = Service(50)
+        for row in service.people:
+            row["document"] = {"name": '"' * 50, "score": 5, "notes": "a" * 800}
+        command = {"operation": "select", "record_type_id": "person.v1", "limit": 50}
+        response = handle(
+            SimpleNamespace(payload={"statement_json": json.dumps(command)}), Context(service)
+        )
+        family = AgentToolContractFamily.from_declaration(
+            declaration(), steward_plugin_id=PLUGIN_ID
+        )
+        self.assertEqual(
+            family.response_projection.project_result(response),
+            {"result_json": response["result_json"]},
+        )
+        self.assertEqual(len(json.loads(response["result_json"])["rows"]), 50)
+        view = json.loads(response["presentation_json"])
+        self.assertTrue(view["truncated"])
+        self.assertEqual(view["selected_count"], 50)
+        self.assertGreater(len(view["rows"]), 0)
+        for row in service.people:
+            row["document"] = {"name": "x", "status": "active", "notes": "L\n" * 128}
+        raw = selection_presentation(select(service, limit=50))
+        self.assertTrue(json.loads(raw)["truncated"])
+        self.assertLessEqual(len(raw.replace("\\n", "\\u000a").encode()), 24 * 1024)
 
     def test_reference_window_stays_within_64_host_calls(self):
         service = Service(50)

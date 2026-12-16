@@ -26,6 +26,12 @@ COMPARISONS = (
     "is_null",
 )
 MISSING = object()
+COUNT_GUIDANCE = (
+    'For total items use {"operation":"select","record_type_id":"erp.item.v1",'
+    '"fields":["category","status"],"limit":50} without where. '
+    "Follow next unchanged until null. Count each returned row once, never scanned or "
+    "repeated matched_in_window counts."
+)
 
 
 class DmlRejected(ValueError):
@@ -279,6 +285,7 @@ def language_description() -> dict[str, Any]:
             "reduce the window to fit 64 host calls. Order applies within that window. "
             "Follow next unchanged until null before claiming exhaustive results."
         ),
+        "counting": COUNT_GUIDANCE,
         "mutations": (
             "One record per statement. Update completely replaces the document at "
             "expected_revision. Delete is a logical tombstone. Never retry an uncertain outcome."

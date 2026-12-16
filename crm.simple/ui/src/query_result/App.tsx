@@ -26,9 +26,15 @@ export function QueryResultApp(props: { bridge: ContextBridge }) {
   const unit = (count: number) => count === 1 ? names().singular : plural();
   const chartTitle = () => group() ? `${names().plural} by ${label(group()).replaceAll(" · ", " ").toLowerCase()}` : names().plural;
   const filtered = () => Boolean(search().trim()) || category() !== undefined;
-  const emptyMessage = () => !result()?.rows.length ? `No ${plural()} in this result.` :
-    !columns().length ? "This result has no captured fields to display." :
-    `No ${plural()} match these filters.`;
+  function emptyMessage() {
+    const data = result();
+    if (!data) return "";
+    if (data.rows.length) return columns().length ? `No ${plural()} match these filters.` :
+      "This result has no captured fields to display.";
+    if (data.matched_in_window) return `This page contains no ${plural()}. ${data.matched_in_window} matched in this scan.`;
+    if (data.scanned) return `No matches among the ${data.scanned} ${unit(data.scanned)} checked. The query included a filter.`;
+    return `No ${plural()} in this result.`;
+  }
 
   function searchRecords(value: string) {
     setSearch(value);
@@ -153,7 +159,7 @@ export function QueryResultApp(props: { bridge: ContextBridge }) {
         </Tabs.Content>
       </Tabs>
       <footer class="query-result-footnotes br-caption">
-        <Show when={data().rows.length < data().matched_in_window}>
+        <Show when={data().rows.length > 0 && data().rows.length < data().matched_in_window}>
           <p>This snapshot includes {data().rows.length} of {data().matched_in_window} {data().matched_in_window === 1 ? "match" : "matches"} in this scan.</p>
         </Show>
         <Show when={!data().scan_complete || (data().has_more && data().rows.length === data().matched_in_window)}>

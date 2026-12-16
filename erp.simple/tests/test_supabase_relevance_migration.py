@@ -405,6 +405,8 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
         previous = next(
             (REPOSITORY_ROOT / "supabase/migrations").glob("*_plugin_dml_release.sql")
         ).read_text()
+        release = next(upgrade.parent.glob("*_query_result_release.sql")).read_text()
+        self.assertIn(f"quote_literal('0.4.0'), pg_catalog.quote_literal('{version}')", release)
         old = "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
         marker = "'score', jsonb_build_object("
         replacement = "'score', jsonb_build_object('metric', 'cosine_similarity',"
@@ -416,7 +418,7 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
             full = f"branespace_erp_{schema}.{name}"
             pattern = rf"create or replace function {re.escape(full)}\([\s\S]*?as \$function\$([\s\S]*?)\$function\$;"
             body = re.search(pattern, migration()).group(1)
-            body = body.replace("'0.2.0'", f"'{version}'")
+            body = body.replace("'0.2.0'", "'0.4.0'")
             expected = body.replace(old, RELEVANCE_QUERY_CONTRACT_DIGEST)
             self.assertNotEqual(body, expected)
             if name == "query_semantic_relevance":
@@ -426,6 +428,11 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
                 expected = expected.replace(marker, replacement)
             else:
                 self.assertIn(hashlib.sha256(body.encode()).hexdigest(), previous)
+                updated = expected.replace("'0.4.0'", f"'{version}'")
+                self.assertNotEqual(updated, expected)
+                before = hashlib.sha256(expected.encode()).hexdigest()
+                after = hashlib.sha256(updated.encode()).hexdigest()
+                self.assertIn(f"('{full}(jsonb)', '{before}', '{after}')", release)
             self.assertIn(hashlib.sha256(body.encode()).hexdigest(), source)
             self.assertIn(hashlib.sha256(expected.encode()).hexdigest(), source)
         self.assertIn("if v_digest = v_entry.upgraded_digest then", source)

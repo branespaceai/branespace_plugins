@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .language import COUNT_GUIDANCE
+
 PLUGIN_ID = "ai.branespace.crm.simple"
 CAPABILITY = "crm.records.dml"
 PROVIDER_ID = PLUGIN_ID + ".dml"
@@ -27,19 +29,17 @@ POLICY = {
     "operation_approval_class": "per_operation",
 }
 DESCRIPTION = (
-    "General Simple CRM logical-record data operations. Pass a JSON statement, not SQL. "
-    'Start with {"operation":"schema"} to discover declared types, fields, references and syntax. '
-    "Operations: schema/select/insert/update/delete/report. Use report when the user explicitly "
-    "asks to save an interactive CRM contact report or chart; this writes a historical snapshot "
-    "of a bounded contact selection. Plain select stays read-only and automatically offers "
-    "an interactive chart/table of its returned window in the particles panel. Report supports contacts only; "
-    'example: {"operation":"report","title":"Contact cohort","query_description":"Requested '
-    'contacts","select":{"record_type_id":"crm.contact.v2","limit":50}}. '
-    "Select supports and/or/not, typed comparisons, "
-    "case/diacritic-folded text and declared-reference dot paths. Follow next continuations before "
-    "claiming exhaustive results; ordering is within each bounded scan window. Update replaces "
-    "one complete document using expected_revision; delete is logical. Never repeat an uncertain "
-    "mutation. Account billing city describes the organization, not a contact's hometown."
+    "Simple CRM logical records. Use a JSON statement. "
+    'Use {"operation":"schema"} for types, fields, references and syntax. '
+    f"{COUNT_GUIDANCE} "
+    "Local select offers a read-only chart and table of returned rows. "
+    "Use report only when explicitly asked to save an interactive contact report or chart. "
+    'It writes a historical snapshot, e.g. {"operation":"report","title":"Contact cohort",'
+    '"query_description":"Requested contacts","select":{"record_type_id":"crm.contact.v2","limit":50}}. '
+    "Select supports boolean predicates, typed comparisons, folded text and reference dot paths. "
+    "Ordering is within each scan window. Insert creates a record. Update replaces a complete "
+    "document using expected_revision. Delete is logical. Never repeat an uncertain mutation. "
+    "Account billing city describes the organization, not a contact's hometown."
 )
 
 

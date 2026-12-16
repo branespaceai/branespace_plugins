@@ -1,7 +1,7 @@
 # Branespace Simple ERP
 
 `ai.branespace.erp.simple` is the official small ERP application example for
-Branespace. Version 0.4.0 demonstrates a coherent business register without
+Branespace. Version 0.4.1 demonstrates a coherent business register without
 placing a single ERP-specific branch in Core or the Web Shell.
 
 The plugin declares eight related record types:
@@ -43,6 +43,23 @@ explicit discard/reload; an uncertain save blocks repeat saves in that view and
 must be reconciled in Branespace. Closing or refreshing the Shell discards
 unsaved drafts. Source verification includes protocol-driven component tests;
 it is R&D evidence, not release qualification.
+
+## Interactive query results
+
+Version 0.4.1 uses `erp.records.dml.v2`. Review the ERP tool in your Agent
+profile after updating. A local `select` offers a chart and searchable table in
+the particles panel. For a count of all items, omit `where`. For example,
+
+```json
+{"operation":"select","record_type_id":"erp.item.v1","fields":["category","status"],"limit":50}
+```
+
+The read-only v4 view uses the returned window and display labels from the
+selected revisions. It shows partial coverage and omitted fields. Each snapshot
+holds up to 50 rows, 12 scalar columns and 24 KiB. Follow `next` to count across
+pages. The number scanned can include records that failed the filter.
+The card cannot query for more records or change them. Schema requests, writes,
+rejected calls and remote selections do not create local result cards.
 
 ## What “working ERP demo” means
 
@@ -181,10 +198,11 @@ plugin-owned transactions in filename order:
 3. `supabase/migrations/20260925182810_contextual_views_release.sql`
 4. `supabase/migrations/20260926221900_plugin_dml_release.sql`
 5. `supabase/migrations/20260927095401_relevance_cosine_contract.sql`
+6. `supabase/migrations/20261216000001_query_result_release.sql`
 
 For an existing deployment, apply every migration not yet recorded by your
 migration runner, in filename order. The release migrations advance the exact
-plugin-version checks; the final migration advances the exact relevance
+plugin-version checks. The fifth migration advances the exact relevance
 contract checks and identifies the existing cosine scores. These forward
 upgrades preserve record data, model recipes, index generations, policies,
 ownership, and grants. They reject unexpected function bodies and are idempotent
@@ -282,7 +300,7 @@ them.
 
 ## PostgreSQL on a LAN
 
-Version 0.4.0 does not claim arbitrary `postgres://` support. Current plugin
+Version 0.4.1 does not claim arbitrary `postgres://` support. Current plugin
 packaging has no proven cross-platform PostgreSQL-driver dependency lifecycle,
 and relying on a host `psql`, an incidental Core virtualenv package, or an
 unattested native wheel would make installation fragile. A later plugin release

@@ -15,7 +15,7 @@ NEW_VERSION = "0.3.0"
 class ContextualViewTests(unittest.TestCase):
     def test_additive_contextual_subject_is_same_plugin_and_crud_remains(self) -> None:
         manifest = json.loads((ROOT / "plugin.json").read_text())
-        workspace, contextual = manifest["view_types"]
+        workspace, contextual, query = manifest["view_types"]
         self.assertNotIn("bridge_version", workspace)
         self.assertNotIn("subject_access", workspace)
         self.assertEqual(contextual["bridge_version"], 3)
@@ -34,9 +34,14 @@ class ContextualViewTests(unittest.TestCase):
         )
         presentations = manifest["domain_record_presentations"]
         self.assertEqual(len(presentations), 4 * len(manifest["domain_record_types"]))
-        for key in ("script_path", "style_path"):
-            self.assertIn(contextual[key], manifest["runtime_artifacts"])
-            self.assertTrue((ROOT / contextual[key]).is_file())
+        self.assertEqual(query["bridge_version"], 4)
+        self.assertEqual(query["placement"], "contextual")
+        self.assertEqual((query["record_access"], query["operation_access"]), ([], []))
+        self.assertNotIn("subject_access", query)
+        for view in (contextual, query):
+            for key in ("script_path", "style_path"):
+                self.assertIn(view[key], manifest["runtime_artifacts"])
+                self.assertTrue((ROOT / view[key]).is_file())
 
     def test_browser_component_behavior_through_exact_protocol(self) -> None:
         result = subprocess.run(

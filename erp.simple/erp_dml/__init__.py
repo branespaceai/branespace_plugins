@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from .contracts import register as register_contract
-from .language import DmlRejected, encode
+from .language import MAX_RESULT_BYTES, DmlRejected, encode
 from .operations import execute
+from .presentation import selection_presentation
 
 _CONFIRMED = frozenset(("created", "updated", "tombstoned", "duplicate_completed"))
 _NO_EFFECT = frozenset(
@@ -25,8 +26,10 @@ def handle(request, context):
 
     certainty = "no_effect"
     try:
-        result = execute(request.payload["statement_json"], DomainRecordServiceV1(context))
-        certainty = "no_effect"
+        labels = {}
+        result = execute(
+            request.payload["statement_json"], DomainRecordServiceV1(context), labels=labels
+        )
         if result["status"] == "mutation_result":
             state = result["result"]["result_state"]
             if state in _CONFIRMED:
@@ -35,13 +38,23 @@ def handle(request, context):
                 # The host retains the child's custody evidence. No completion
                 # receipt is emitted for an unknown or unresolved mutation.
                 raise RuntimeError("Record mutation needs host reconciliation")
-        response = {"schema_version": 1, "result_json": encode(result)}
+        response = {
+            "schema_version": 1,
+            "result_json": encode(result),
+            "presentation_json": "",
+        }
+        if "rows" in result:
+            wire_budget = MAX_RESULT_BYTES - len(encode(response).encode())
+            response["presentation_json"] = selection_presentation(
+                result, labels, wire_budget=wire_budget
+            )
     except DmlRejected as failure:
         if certainty != "no_effect":
             raise
         response = {
             "schema_version": 1,
             "result_json": encode({"status": "rejected", "reason": str(failure)}),
+            "presentation_json": "",
         }
     context.complete(
         {

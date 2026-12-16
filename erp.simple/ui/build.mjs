@@ -15,7 +15,7 @@ for (const [path, sha256] of Object.entries(snapshot.files_sha256)) {
 }
 const temporary = await mkdtemp(join(tmpdir(), "branespace-plugin-ui-"));
 try {
-  for (const [entry, name] of [["workspace", workspace], ["contextual", "contextual"]]) {
+  for (const [entry, name] of [["workspace", workspace], ["contextual", "contextual"], ["query_result", "query_result"]]) {
     const results = await build({
       configFile: false, root, plugins: [solid()],
       resolve: { dedupe: ["solid-js"], alias: [
