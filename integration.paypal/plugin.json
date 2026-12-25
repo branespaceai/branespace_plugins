@@ -1,0 +1,24 @@
+{
+  "id": "ai.branespace.integration.paypal",
+  "name": "PayPal",
+  "version": "0.1.0",
+  "type": "integration",
+  "entrypoints": {
+    "python": "paypal_mcp:register"
+  },
+  "runtime_artifacts": [
+    "paypal_mcp.py"
+  ],
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "connection_types": [],
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {}
+}
