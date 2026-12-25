@@ -1,0 +1,24 @@
+{
+  "id": "ai.branespace.integration.square",
+  "name": "Square",
+  "version": "0.1.0",
+  "type": "integration",
+  "entrypoints": {
+    "python": "square_mcp:register"
+  },
+  "runtime_artifacts": [
+    "square_mcp.py"
+  ],
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "connection_types": [],
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {}
+}
