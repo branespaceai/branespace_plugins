@@ -115,7 +115,7 @@ describe("the viewports on screen", () => {
     expect(perspective(views).target).not.toEqual(panned);
   });
 
-  it("keep the Arc Rotate tool's drag and a middle-button drag to the way they go first while Shift is held", () => {
+  it("keep the Orbit tool's drag and a middle-button drag to the way they go first while Shift is held", () => {
     const { area, views } = mountArea("orbit");
     const home = perspective(views);
     drag(area, 0, { shiftKey: true }, [[600, 450], [603, 451], [630, 460], [660, 470]]);
@@ -132,7 +132,7 @@ describe("the viewports on screen", () => {
     const before = views();
     drag(area, 0, { altKey: true }, [[200, 150], [240, 150]]);
     drag(area, 0, {}, [[600, 450], [640, 450]]);
-    expect([views(), statuses]).toEqual([before, ["Arc Rotate works in the Perspective viewport in this preview."]]);
+    expect([views(), statuses]).toEqual([before, ["Switch to a Perspective viewport to use Orbit (Arc Rotate)."]]);
   });
 
   it("zoom on a left drag with the Zoom tool on, up zooming in", () => {

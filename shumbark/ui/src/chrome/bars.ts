@@ -64,7 +64,7 @@ export interface ToolActions extends MenuActions {
   toggleIk(): void;
   /** Bind to Space Warp: wait for a click on the warp the selected object should follow, or stop waiting. */
   pickWarp(): void;
-  /** Pan View or Arc Rotate on, or back to selecting when it already is. */
+  /** Pan View or Orbit on, or back to selecting when it already is. */
   navigate(tool: Exclude<DragTool, "select">): void;
   addModifier(kind: ModifierKind): void;
 }
@@ -223,8 +223,8 @@ export function toolBoxGroups(state: ToolState, actions: ToolActions): ToolGroup
         { pressed: state.navigation === "zoom", hint: "Zoom: drag up or right in a viewport to zoom in, down or left to zoom out.", details: gestures.zoom }),
       button("view.pan", "Pan View", "pan", () => actions.navigate("pan"),
         { pressed: state.navigation === "pan", hint: "Pan View: drag in a viewport (or drag with the middle button).", details: [...gestures.pan, ONE_WAY] }),
-      button("view.orbit", "Arc Rotate", "orbit", () => actions.navigate("orbit"),
-        { pressed: state.navigation === "orbit", hint: `Arc Rotate: drag in a Perspective viewport (or ${state.mac ? "⌥" : "Alt"} + drag).`, details: [...gestures.orbit, ONE_WAY, "Perspective views"] }),
+      button("view.orbit", "Orbit (Arc Rotate)", "orbit", () => actions.navigate("orbit"),
+        { pressed: state.navigation === "orbit", hint: `Orbit (Arc Rotate) by dragging in a Perspective viewport (or ${state.mac ? "⌥" : "Alt"} + drag).`, details: [...gestures.orbit, ONE_WAY, "Perspective views"] }),
     ] },
     { id: "layouts", label: "Viewport Layouts", buttons: [
       button("view.single", "Single View", "single_view", () => { if (!state.maximized) actions.toggleMaximize(); },

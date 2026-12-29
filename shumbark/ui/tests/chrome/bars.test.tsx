@@ -140,6 +140,18 @@ describe("the bars on screen", () => {
     expect(tip()).toBeNull();
   });
 
+  it("identifies Orbit by both names and activates viewport navigation", () => {
+    const { root, helps } = mount((help) => <ToolBox groups={toolBoxGroups(state(), actions)} onHelp={help} />);
+    const orbit = root.querySelector<HTMLButtonElement>('[data-id="view.orbit"]')!;
+    orbit.dispatchEvent(new PointerEvent("pointerenter"));
+    expect(orbit.getAttribute("aria-label")).toBe("Orbit (Arc Rotate)");
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("Orbit (Arc Rotate)");
+    expect(helps.at(-1)).toContain("Orbit (Arc Rotate)");
+    calls.length = 0;
+    orbit.click();
+    expect(calls).toEqual(["navigate orbit"]);
+  });
+
   it("stand the status line and the shelf side by side, the shelf's buttons under its tabs", () => {
     const { root } = mount((help) => <TopBars status={statusLineGroups(state(), actions)} shelf={shelfTabs(state(), actions)} onHelp={help} />);
     const band = root.querySelector(".sb-top-bars")!;
