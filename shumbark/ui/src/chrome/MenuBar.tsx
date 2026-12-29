@@ -1,5 +1,5 @@
 import { Button, Icon } from "@brane-uikit";
-import { Menubar } from "@kobalte/core/menubar";
+import { Menubar, useMenubarContext } from "@kobalte/core/menubar";
 import { For, Show } from "solid-js";
 import type { Menu, MenuItem } from "./menus";
 
@@ -29,6 +29,12 @@ export function MenuBar(props: { menus: readonly Menu[] }) {
 
 /** Toggles and the active view are checkbox items, so assistive technology announces their state. */
 function MenuItemView(props: { item: MenuItem }) {
+  const menubar = useMenubarContext();
+  const select = () => {
+    // Busy state rebuilds the menu before Kobalte's delayed item close. Keep the command in this gesture.
+    menubar.closeMenu();
+    props.item.run?.();
+  };
   const content = () => <>
     <span class="sb-menu-check" aria-hidden="true">
       <Show when={props.item.checked !== undefined}><Menubar.ItemIndicator><Icon name="check" /></Menubar.ItemIndicator></Show>
@@ -38,7 +44,7 @@ function MenuItemView(props: { item: MenuItem }) {
   </>;
   return <Show when={props.item.checked !== undefined} fallback={
     <Menubar.Item class="br-menu-item sb-menu-item" data-item={props.item.id} disabled={!props.item.enabled}
-      textValue={props.item.label} onSelect={() => props.item.run?.()}>{content()}</Menubar.Item>}>
+      textValue={props.item.label} closeOnSelect={false} onSelect={select}>{content()}</Menubar.Item>}>
     <Menubar.CheckboxItem class="br-menu-item sb-menu-item" data-item={props.item.id} disabled={!props.item.enabled}
       textValue={props.item.label} checked={props.item.checked} onChange={() => props.item.run?.()}>{content()}</Menubar.CheckboxItem>
   </Show>;

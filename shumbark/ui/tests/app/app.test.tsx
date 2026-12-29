@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 import { App } from "../../src/app/App";
 import { ComputeClient } from "../../src/platform/compute/client";
+import type { FileActionOutcome } from "../../src/platform/host/view";
 import { addNode } from "../../src/document/edits";
 import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
@@ -12,6 +13,9 @@ let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; document.body.innerHTML = ""; });
 // jsdom lacks ResizeObserver, which the Command Panel's tab indicator needs; nothing here resizes.
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+
+const press = (target: Element, type: string) =>
+  target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "mouse" }));
 
 function mount(view = fakeView()) {
   // jsdom has no WebGL; return null instead of logging "not implemented".
@@ -39,14 +43,43 @@ describe("Studio", () => {
     const agent = { openDocument: () => ({ finishPreview() {}, close() {} }), openConversation };
     const { root } = mount({ ...base, view: { ...base.view, agent } as typeof base.view });
     await vi.waitFor(() => expect(root.querySelector(".sb-prompt")?.textContent).toBe("Ready."));
-    const press = (target: Element, type: string) =>
-      target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "mouse" }));
     press(root.querySelector('.sb-menubar-trigger[data-menu="ai"]')!, "pointerdown");
     const item = await vi.waitFor(() => document.querySelector<HTMLElement>('[data-item="ai.conversation"]')!);
     expect(item.textContent).toBe("Open Conversation");
     expect(item.hasAttribute("data-disabled")).toBe(false);
     press(item, "pointerdown"); press(item, "pointerup"); item.click();
     await vi.waitFor(() => expect(openConversation).toHaveBeenCalledOnce());
+  });
+
+  it.each(["open", "save", "save_as"] as const)("dismisses File immediately for %s and stays closed when the dialog finishes", async (command) => {
+    const host = fakeView();
+    const menuOpen = () => document.querySelector(".sb-menu") !== null;
+    let finish!: (result: FileActionOutcome) => void;
+    const pending = new Promise<FileActionOutcome>((resolve) => { finish = resolve; });
+    const dialog = vi.fn(() => {
+      expect.soft(menuOpen()).toBe(false);
+      return pending;
+    });
+    host.view.files[command === "open" ? "open" : "save"] = dialog;
+    const { root } = mount(host);
+    const prompt = () => root.querySelector(".sb-prompt")?.textContent;
+    await vi.waitFor(() => expect(prompt()).toBe("Ready."));
+    press(root.querySelector('[data-menu="file"]')!, "pointerdown");
+    const item = document.querySelector<HTMLElement>(`[data-item="file.${command}"]`)!;
+    if (command === "save_as") item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    else { press(item, "pointerdown"); press(item, "pointerup"); }
+    expect(menuOpen()).toBe(false);
+    // Open needs the selecting gesture. Save waits for scene encoding first.
+    if (command === "open") expect(dialog).toHaveBeenCalledOnce();
+    else await vi.waitFor(() => expect(dialog).toHaveBeenCalledOnce());
+    if (command === "open") finish({ outcome: "opened", name: "a.shumbark", mediaType: "application/vnd.branespace.shumbark",
+      blob: await encodeSceneFile(newScene(), [], new ComputeClient()) });
+    else if (command === "save") finish({ outcome: "saved", name: "a.shumbark" });
+    else finish({ outcome: "cancelled" });
+    const status = { open: "Opened a.shumbark.", save: "Saved a.shumbark.", save_as: "Save cancelled. Your changes are still here." };
+    await vi.waitFor(() => expect(prompt()).toBe(status[command]));
+    expect(menuOpen()).toBe(false);
+    expect(dialog).toHaveBeenCalledOnce();
   });
 
   it("saves with Ctrl+S through the host's file dialog", async () => {
