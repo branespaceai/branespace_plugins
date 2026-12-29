@@ -35,7 +35,7 @@ the conversation. Drag to turn it, click and scroll to zoom, or double-click to 
 The tool reads no file and changes nothing. A saved `.shumbark` file that a
 conversation holds opens the same way, with a Text | 3D switch in its card.
 
-## What works in 0.0.58
+## What works in 0.0.59
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -66,7 +66,7 @@ conversation holds opens the same way, with a Text | 3D switch in its card.
   Setup and Render). In frames narrower than about 1,050 pixels the shelf takes a
   row of its own under them. Pressing a button with the pointer leaves the keyboard where it was,
   so the Studio's keys go on working. The tool box down the viewports' left side holds Select, Move,
-  Rotate and Scale, Zoom Extents All, Zoom, Pan View and Arc Rotate, and Single
+  Rotate and Scale, Zoom Extents All, Zoom, Pan View and Orbit (Arc Rotate), and Single
   View and Four Views. Every button, and most other controls, names itself in
   a tooltip the moment the pointer reaches it, with its key; the navigation
   buttons' tooltips add their mouse gestures. While the pointer rests on a
@@ -244,7 +244,7 @@ conversation holds opens the same way, with a Text | 3D switch in its card.
   distance; a target camera, made by a drag like a target light, looks at
   its target wherever either moves and sees out to it. A target goes with
   its light or camera: deleting or cloning either takes both. Show a camera in a viewport from the viewport's label menu or
-  with C; wheel zoom, pan and arc rotate then move the camera, one undo
+  with C. Zooming, panning and orbiting then move the camera, one undo
   step per drag. A selected camera shows its field of view.
 - **Materials**: the Material Editor (M) has six sample slots and the
   rollouts Presets, Basic Parameters (Diffuse colour, Specular Level,
@@ -681,16 +681,15 @@ conversation holds opens the same way, with a Text | 3D switch in its card.
   the View menu). Drag the splitters between the four (or the knob where
   they cross, for both) to make some larger than others; a double-click
   puts them back.
-- **Navigation**, whatever tool is on, with the Alt drags many modellers
-  share: Alt (⌥) + drag orbits (Arc Rotate, in Perspective), Alt +
-  middle-drag pans and Alt + right-drag zooms (right or up zooms in). The
+- **Navigation** works with any tool selected. Alt (⌥) + drag orbits in
+  Perspective, Alt + middle-drag pans and Alt + right-drag zooms (right or up zooms in). The
   wheel zooms about the cursor and a middle drag alone pans, as in the
   classic modeller. Without a middle button, Shift+Alt (⇧⌥) + drag pans;
   on a Mac ⌥⌘ + drag pans too, and ⌃⌥ + drag zooms without a right button.
-  Shift held as a middle-button drag starts, or with the tool box's Pan View
-  or Arc Rotate, keeps the drag to one direction; Shift + drag alone stays
-  the transform tools' copy. Zoom, Pan View and Arc Rotate in the tool box
-  work with the left button alone.
+  Select Zoom, Pan View or Orbit (Arc Rotate) in the tool box to navigate
+  with the left button alone. Hold Shift when you start a middle-button drag
+  or use Pan View or Orbit to limit the drag to one direction. With a
+  transform tool selected, Shift + drag still makes a copy.
 - **Windows**: every window resizes from its edges and corners, and the
   dialogs move by their title bars as the floating windows do. Edit UVWs'
   view, Track View's editors, the rendered frame and the loft curves grow
@@ -799,9 +798,9 @@ Sending the file to a model still needs its own approval.
 | Zoom Extents All | Z |
 | Zoom | Mouse wheel; Alt + right-drag (⌃⌥ + drag on a Mac); Ctrl+Alt + middle-drag; or Zoom and drag |
 | Pan | Middle-button drag; Alt + middle-drag; Shift+Alt + drag (⇧⌥ or ⌥⌘ + drag on a Mac); or Pan View and drag |
-| Arc Rotate (Perspective) | Alt + drag (⌥ on a Mac), or Arc Rotate and drag |
-| Keep a pan or an arc rotation to one direction | Shift with a middle-button drag or a navigation tool's drag |
-| Leave Zoom, Pan View or Arc Rotate | Esc or right-click |
+| Orbit (Arc Rotate) in Perspective | Alt + drag (⌥ on a Mac), or select Orbit and drag |
+| Keep a pan or an orbit to one direction | Shift with a middle-button drag or a navigation tool's drag |
+| Leave Zoom, Pan View or Orbit | Esc or right-click |
 
 Click a viewport first so the Studio receives the keys. Inside the Studio,
 F5 restricts to X and never reloads the page; a browser may still keep F6,

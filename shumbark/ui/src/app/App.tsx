@@ -740,9 +740,9 @@ export function App(props: { view?: BraneView }) {
     ["Top, Front, Left, Perspective, Bottom view", "T, F, L, P, B"], ["Look through the selected camera", "C"],
     ["Create Camera From View", shortcutLabel("camera_from_view", mac)], ["Material Editor", "M"],
     ["Render the active viewport", [shortcutLabel("render", mac), "F9"].join(", ")], ["Render Setup", "F10"], ["Environment", "8"],
-    ["Leave Zoom, Pan View or Arc Rotate", "Esc or right-click"],
+    ["Leave Zoom, Pan View or Orbit", "Esc or right-click"],
     ["Zoom", [...gestures.zoom, `${mac ? "⌃⌥" : "Ctrl+Alt"} + middle-drag`].join("; ")], ["Pan", gestures.pan.join("; ")],
-    ["Arc Rotate (Perspective)", gestures.orbit.join("; ")], ["Keep a pan or an arc rotation to one direction", "Shift with a middle-button drag or a navigation tool's drag"],
+    ["Orbit (Arc Rotate) in Perspective", gestures.orbit.join("; ")], ["Keep a pan or an orbit to one direction", "Shift with a middle-button drag or a navigation tool's drag"],
   ].map(([label, value]) => ({ label: label!, value: value ?? "" }));
   const systemCheck = () => {
     const box = document.querySelector(".sb-viewports")?.getBoundingClientRect();

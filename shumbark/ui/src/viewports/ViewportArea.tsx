@@ -253,7 +253,7 @@ export function ViewportArea(props: ViewportAreaProps) {
       return;
     }
     if (mode === "orbit" && state.kind !== "perspective") {
-      props.onStatus("Arc Rotate works in the Perspective viewport in this preview.");
+      props.onStatus("Switch to a Perspective viewport to use Orbit (Arc Rotate).");
       return;
     }
     if (!mode) {
