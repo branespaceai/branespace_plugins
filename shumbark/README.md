@@ -35,7 +35,7 @@ the conversation. Drag to turn it, click and scroll to zoom, or double-click to 
 The tool reads no file and changes nothing. A saved `.shumbark` file that a
 conversation holds opens the same way, with a Text | 3D switch in its card.
 
-## What works in 0.0.57
+## What works in 0.0.58
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
