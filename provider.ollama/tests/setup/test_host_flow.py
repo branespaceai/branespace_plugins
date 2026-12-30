@@ -1,96 +1,81 @@
 """Real activation, policy, durable Jobs, membrane and HTTP; synthetic OS effects."""
 
-import asyncio
+import contextlib
 import json
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
-from branespace.app.runtime.storage.selection import initialize_selected_core, select_core_storage
 from branespace.app.server.features.onboarding.composition import AppOnboardingReader
-from branespace.app.services.extensions.management.lifecycle.commands import (
-    activate_plugin,
-    enable_plugin,
-    install_plugin,
-)
-from branespace.app.services.extensions.runtime import load_and_mount_plugin_runtime
 from branespace.app.services.models.runtime_setup.service import RuntimeSetupService
 from branespace.app.services.models.runtime_setup.values import (
     JOB_TYPE,
-    PLUGIN_ID,
     RuntimeSetupUnavailable,
 )
 from branespace.kernel.domain.extensions.runtime import JobState
 from branespace.kernel.domain.substrate.status import KernelStatus
 from branespace.surfaces.http.application.asgi import create_asgi_app
 from branespace.surfaces.http.application.services import HttpServices
-from tests.setup.test_workflow import plan
+from tests.setup.installed import mount_provider
 
 
 class HostFlowTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        root = Path(self.temp.name)
-        self.home, self.roots = root / "home", (root / "sources",)
-        plugin = self.roots[0] / "provider.ollama"
-        plugin.mkdir(parents=True)
-        initialize_selected_core(self.home)
-        self.storage = select_core_storage(self.home).conversation_storage()
-        manifest = json.loads((Path(__file__).parents[2] / "plugin.json").read_text())
-        manifest["capabilities"]["provides"] = [
-            p
-            for p in manifest["capabilities"]["provides"]
-            if p["name"].startswith("ollama.runtime.")
-        ]
-        manifest["connection_types"] = []
-        manifest["entrypoints"] = {"python": "setup_fixture:register"}
-        manifest["runtime_artifacts"] = ["setup_fixture.py"]
-        self.calls, self.block, self.failure = root / "calls", root / "block", root / "fail"
-        code = f"""
-import json, time
-from pathlib import Path
-PLAN = {plan()!r}
-CALLS, BLOCK, FAIL = Path({str(self.calls)!r}), Path({str(self.block)!r}), Path({str(self.failure)!r})
-def inspect(request, context):
-    selected = {{key: request.payload[key] for key in ("inference_model", "embedding_model")}}
-    return {{"schema_version": 1, "plan": {{**PLAN, **selected}}}}
-def setup(request, context):
-    with CALLS.open("a") as stream: stream.write("dispatch\\n")
-    while BLOCK.exists():
-        progress = {{"stage": "downloading", "completed_bytes": 1, "total_bytes": 2, "model": ""}}
-        context.emit_activity("ollama.setup.progress", progress)
-        time.sleep(0.01)
-    if FAIL.exists(): raise RuntimeError("private diagnostic never released")
-    selected = {{key: request.payload["plan"][key] for key in ("inference_model", "embedding_model")}}
-    return {{"schema_version": 1, "state": "ready", **selected}}
-def register(context):
-"""
-        for provided in manifest["capabilities"]["provides"]:
-            action = provided["name"].rsplit(".", 1)[1]
-            ref = provided["contract_references"][0]
-            code += (
-                f"    context.provide_capability(provider_id={PLUGIN_ID + '.' + action!r}, "
-                f"capability_name={provided['name']!r}, risk_class={provided['risk_class']!r}, "
-                f"handler={action})\n"
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.home = root / "home"
+        patches = self.enterContext(contextlib.ExitStack())
+        self.roots, self.storage, self.mounted, native = mount_provider(self, self.home, patches)
+        inspection, platforms = native["inspection"], native["platforms"]
+        target = root / "Applications" / "Ollama.app"
+        self.dispatch = Mock(side_effect=contextlib.nullcontext)
+        self.block = self.failure = False
+        self.addCleanup(setattr, self, "block", False)
+        running = False
+
+        def start(plan, runtime, progress):
+            nonlocal running
+            while self.block:
+                progress("starting")
+                time.sleep(0.01)
+            if self.failure:
+                raise RuntimeError("private diagnostic never released")
+            running = True
+
+        def unexpected_download(*args):
+            raise AssertionError("an installed runtime with both models needs no download")
+
+        patches.enter_context(
+            patch.dict(
+                native,
+                {
+                    "exclusive_install": self.dispatch,
+                    "download": unexpected_download,
+                    "pull": unexpected_download,
+                },
             )
-            code += f"    context.declare_provider_contract(provider_id={PLUGIN_ID + '.' + action!r}, **{ref!r})\n"
-        (plugin / "setup_fixture.py").write_text(code)
-        (plugin / "plugin.json").write_text(json.dumps(manifest))
-        args = dict(home=self.home, plugin_id=PLUGIN_ID, command_origin="local.cli")
-        install_plugin(**args, plugin_source_roots=self.roots)
-        enable_plugin(**args)
-        activated = activate_plugin(**args, plugin_source_roots=self.roots)
-        self.assertIsNone(activated.failure_code)
-        self.mounted = load_and_mount_plugin_runtime(
-            home=self.home, plugin_source_roots=self.roots, storage_provider=self.storage
         )
-        self.addCleanup(lambda: asyncio.run(self.mounted.stop()))
+        patches.enter_context(patch.object(platforms, "host", return_value=("macos", "arm64")))
+        patches.enter_context(patch.object(platforms, "destination", return_value=target))
+        patches.enter_context(
+            patch.object(
+                platforms,
+                "existing_runtime",
+                return_value=str(target / "Contents" / "Resources" / "ollama"),
+            )
+        )
+        self.start = patches.enter_context(patch.object(platforms, "start", side_effect=start))
+        patches.enter_context(
+            patch.object(
+                inspection, "runtime_status", side_effect=lambda: "0.40.26" if running else ""
+            )
+        )
+        patches.enter_context(patch.object(inspection, "model_size", return_value=-1))
+        patches.enter_context(patch.object(inspection, "has_model", return_value=True))
         self.service = self.new_service()
 
     def new_service(self):
@@ -123,12 +108,16 @@ def register(context):
     def test_review_does_not_install_then_one_approval_reaches_ready(self):
         review = self.review()
         self.assertEqual(review["state"], "review")
-        self.assertFalse(self.calls.exists())
+        self.assertEqual(review["plan"]["runtime_state"], "installed")
+        self.assertFalse(review["plan"]["asset_url"])
+        self.dispatch.assert_not_called()
+        self.start.assert_not_called()
         self.approve(review)
         result = self.settled("ready")
         self.assertEqual(result["operation_id"], review["operation_id"])
         self.approve(review)
-        self.assertEqual(self.calls.read_text(), "dispatch\n")
+        self.dispatch.assert_called_once_with()
+        self.start.assert_called_once()
         self.assertEqual(self.new_service().status()["state"], "ready")
         with self.storage.session(readonly=True) as session, session.read_snapshot():
             job = session.runtime.get_job(review["operation_id"])
@@ -147,7 +136,7 @@ def register(context):
             self.service.approve(
                 operation_id=second["operation_id"], plan_digest="sha256:" + "0" * 64, approve=True
             )
-        self.assertFalse(self.calls.exists())
+        self.dispatch.assert_not_called()
 
     def test_review_order_uses_durable_creation_order_when_job_timestamps_tie(self):
         ids = [
@@ -169,13 +158,13 @@ def register(context):
             self.approve(first)
 
     def test_provider_failure_is_uncertain_and_same_approval_never_repeats(self):
-        self.failure.write_text("fail")
+        self.failure = True
         review = self.review()
         self.approve(review)
         result = self.settled("outcome_unknown")
         self.assertNotIn("private diagnostic", json.dumps(result))
         self.approve(review)
-        self.assertEqual(self.calls.read_text(), "dispatch\n")
+        self.dispatch.assert_called_once_with()
         self.assertEqual(self.new_service().status()["state"], "outcome_unknown")
         recovery = self.review()
         self.assertTrue(recovery["interrupted_previous"])
@@ -185,17 +174,18 @@ def register(context):
         self.assertTrue(repeated_review["interrupted_previous"])
 
     def test_progress_cancel_and_refresh_do_not_repeat_effect(self):
-        self.block.write_text("block")
-        self.addCleanup(lambda: self.block.unlink(missing_ok=True))
+        self.block = True
         review = self.review()
         self.approve(review)
         deadline = time.monotonic() + 5
-        while self.service.status()["progress"] is None and time.monotonic() < deadline:
+        while time.monotonic() < deadline:
+            if (self.service.status()["progress"] or {}).get("stage") == "starting":
+                break
             time.sleep(0.01)
-        self.assertEqual(self.service.status()["progress"]["stage"], "downloading")
+        self.assertEqual(self.service.status()["progress"]["stage"], "starting")
         self.service.cancel(operation_id=review["operation_id"])
         self.settled("outcome_unknown")
-        self.assertEqual(self.calls.read_text(), "dispatch\n")
+        self.dispatch.assert_called_once_with()
         self.assertEqual(self.new_service().status()["state"], "outcome_unknown")
 
     def test_thread_start_failure_retains_durable_nonreplayable_reservation(self):
@@ -207,7 +197,7 @@ def register(context):
             self.approve(review)
         self.assertEqual(self.new_service().status()["state"], "outcome_unknown")
         self.approve(review)
-        self.assertFalse(self.calls.exists())
+        self.dispatch.assert_not_called()
 
     def test_generic_capability_invocation_cannot_replace_setup_review(self):
         from branespace.app.services.governance.capabilities.invocation_preflights import (
@@ -216,7 +206,7 @@ def register(context):
 
         for capability in ("ollama.runtime.inspect", "ollama.runtime.setup"):
             self.assertIsNotNone(generic_capability_invocation_unsupported_reason(capability))
-        self.assertFalse(self.calls.exists())
+        self.dispatch.assert_not_called()
 
     def test_http_authority_closed_requests_and_read_only_refresh(self):
         reader = AppOnboardingReader(
@@ -257,4 +247,4 @@ def register(context):
             )
             self.assertEqual(response.status_code, 200, response.text)
             client.get(route, headers=headers)
-            self.assertFalse(self.calls.exists())
+            self.dispatch.assert_not_called()

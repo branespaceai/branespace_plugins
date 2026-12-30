@@ -1,9 +1,6 @@
 """HTTP to the actual activated Ollama plugin, with only native effects replaced."""
 
-import asyncio
 import contextlib
-import hashlib
-import inspect
 import json
 import tempfile
 import time
@@ -14,55 +11,18 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from branespace.app.runtime.storage.selection import initialize_selected_core, select_core_storage
 from branespace.app.server.features.onboarding.composition import AppOnboardingReader
-from branespace.app.services.extensions.management.lifecycle.commands import (
-    activate_plugin,
-    enable_plugin,
-    install_plugin,
-)
-from branespace.app.services.extensions.runtime import load_and_mount_plugin_runtime
 from branespace.kernel.domain.substrate.status import KernelStatus
 from branespace.surfaces.http.application.asgi import create_asgi_app
 from branespace.surfaces.http.application.services import HttpServices
+from tests.setup.installed import mount_provider
 
 
 class InstalledWorkflowTests(unittest.TestCase):
     def test_review_install_pull_verify_and_reopen_through_real_http_and_plugin(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as patches:
             home = Path(directory) / "home"
-            # The standalone Core wheel contains no plugin source catalog. Use the actual
-            # inert core.models manifest from branespace commit 305c0dd10090a21d03016312370e1cdb96f3f68b.
-            manifest = (
-                Path(__file__).parents[1] / "fixtures/core-models-manifest.json"
-            ).read_bytes()
-            self.assertEqual(
-                hashlib.sha256(manifest).hexdigest(),
-                "44e09ae498de85077b3c3b67b583c7fc7397f392d4dc6f0b3d4666d5e193f228",
-            )
-            catalog = Path(directory) / "catalog"
-            steward = catalog / "core.models"
-            steward.mkdir(parents=True)
-            (steward / "plugin.json").write_bytes(manifest)
-            roots = (catalog, Path(__file__).parents[3])
-            initialize_selected_core(home)
-            plugin_id = "ai.branespace.provider.ollama"
-            args = dict(home=home, plugin_id=plugin_id, command_origin="local.cli")
-            install_plugin(**args, plugin_source_roots=roots)
-            enable_plugin(**args)
-            self.assertIsNone(activate_plugin(**args, plugin_source_roots=roots).failure_code)
-            storage = select_core_storage(home).conversation_storage()
-            mounted = load_and_mount_plugin_runtime(
-                home=home, plugin_source_roots=roots, storage_provider=storage
-            )
-            patches.callback(lambda: asyncio.run(mounted.stop()))
-            runtime = mounted.loading_result_for_host(app_home=home, source_roots=roots)
-            handler = next(
-                item.handler
-                for item in runtime.provider_handlers
-                if item.provider_id == plugin_id + ".setup"
-            )
-            native = inspect.unwrap(handler).__globals__
+            roots, storage, mounted, native = mount_provider(self, home, patches)
             inspection, platforms = native["inspection"], native["platforms"]
             state = {"installed": False, "running": False, "models": set(), "effects": []}
             target = Path(directory) / "runtime"

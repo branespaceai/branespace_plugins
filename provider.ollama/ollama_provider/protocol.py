@@ -670,8 +670,19 @@ def retained_model_details(response, capabilities):
         return details
     details["model_info"] = {
         key: value if type(value := info.get(key)) is int and 0 < value < 2**31 else None
-        for key in (f"{architecture}.embedding_length", f"{architecture}.context_length")
+        for key in (
+            f"{architecture}.embedding_length",
+            f"{architecture}.context_length",
+            f"{architecture}.block_count",
+            f"{architecture}.attention.head_count",
+            f"{architecture}.attention.head_count_kv",
+            f"{architecture}.attention.key_length",
+            f"{architecture}.attention.value_length",
+        )
     }
+    count = info.get("general.parameter_count")
+    if type(count) is int and 0 < count < 2**53:
+        details["model_info"]["general.parameter_count"] = count
     details["model_info"]["general.architecture"] = architecture
     return details
 
