@@ -529,7 +529,6 @@ def _build_production_fixture(
     recall_behaviors: dict[int, str] | None,
 ) -> Any:
     original_writer = fanout_fixtures._ORIGINAL_OUTER_PLUGIN_WRITER
-    install = profile_fixtures.install_enable_activate_plugin
     compaction_repo = Path(os.environ["BRANESPACE_CONTEXT_COMPACTION_REPOSITORY"])
     if not compaction_repo.is_absolute() or compaction_repo != compaction_repo.resolve(strict=True):
         raise AssertionError("Memory-aware probe requires the selected compaction repository")
@@ -558,18 +557,11 @@ def _build_production_fixture(
             model_calls=model_calls,
         )
 
-    def activate_with_engine_requirement(home: Path, plugin_id: str, source_root: Path) -> None:
-        if plugin_id == PLUGIN_ID:
-            install(home, COMPACTION_PLUGIN_ID, source_root, require_activated=True)
-        install(home, plugin_id, source_root, require_activated=True)
-
     with (
         patch.object(
             fanout_fixtures, "_ORIGINAL_OUTER_PLUGIN_WRITER", write_production_outer_plugins
         ),
-        patch.object(
-            profile_fixtures, "install_enable_activate_plugin", activate_with_engine_requirement
-        ),
+        _activate_with_compaction(),
     ):
         return _build_profile_fixture(
             root,
@@ -577,6 +569,30 @@ def _build_production_fixture(
             observe_count=observe_count,
             recall_behaviors=recall_behaviors,
         )
+
+
+def _activate_with_compaction():
+    if hasattr(profile_fixtures, "activate_capability_fixtures"):
+        activate = profile_fixtures.activate_capability_fixtures
+
+        def activate_batch(home: Path, source: Path, plugin_ids: tuple[str, ...]) -> None:
+            if plugin_ids != (profile_fixtures._MODEL_PLUGIN_ID, PLUGIN_ID):
+                raise AssertionError("unexpected Memory-aware fixture activation order")
+            activate(home, source, (plugin_ids[0], COMPACTION_PLUGIN_ID, PLUGIN_ID))
+
+        return patch.object(profile_fixtures, "activate_capability_fixtures", activate_batch)
+
+    # The ADR-123 baseline activates each plugin separately.
+    install = profile_fixtures.install_enable_activate_plugin
+
+    def activate_with_engine_requirement(home: Path, plugin_id: str, source_root: Path) -> None:
+        if plugin_id == PLUGIN_ID:
+            install(home, COMPACTION_PLUGIN_ID, source_root, require_activated=True)
+        install(home, plugin_id, source_root, require_activated=True)
+
+    return patch.object(
+        profile_fixtures, "install_enable_activate_plugin", activate_with_engine_requirement
+    )
 
 
 def _install_strict_model_handler(runtime_path: Path, *, model_calls: Path) -> None:
