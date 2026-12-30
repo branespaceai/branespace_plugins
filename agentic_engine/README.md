@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.49`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.50`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -290,7 +290,7 @@ and predecessor-release assertions against its recorded Core revision.
 `scripts/verify.py` has two release tiers with explicit test inventories. The
 Git checkouts for the Engine, Context Compaction, OpenAI, and Ollama must be clean, including ignored files and bytecode. Each tier checks the exact test count, requires every case to pass, and runs Ruff lint and format checks.
 
-The source tier runs 255 tests against one exact, clean Core checkout. Release qualification
+The source tier runs 256 tests against one exact, clean Core checkout. Release qualification
 supplies its frozen runtime commit through `--core-commit`. Omitting this option
 selects the tested development baseline in `acceptance/adr123-core-baseline.json`.
 

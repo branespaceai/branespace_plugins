@@ -55,8 +55,7 @@ _COMPUTER_ACTION_INSTRUCTION = (
     "To use the bound computer for local computation or an external computer effect, return "
     '{"schema_id":"agentic_engine.action.v1","schema_version":1,'
     '"action":"computer.execute","request":{"schema_version":1,'
-    '"executable":"absolute path","arguments":["literal argv entries"],'
-    '"cwd":"absolute path"}}. '
+    '%s,"cwd":"exact approved_cwd"}}. '
 )
 
 _COMPUTER_WITH_FUNCTION_TOOLS = (
@@ -71,14 +70,15 @@ _BOUND_COMPUTER_GUIDANCE = (
 )
 
 _ENV_LAUNCHER_INSTRUCTION = (
-    "The exact approved /usr/bin/env executable is a command launcher. Keep it as the "
-    "request executable and put the intended program followed by its literal arguments "
-    "in the arguments array. This does not establish that any program is installed or "
-    "available; use only task-relevant evidence to establish that. Preserve the approved "
-    "working directory, predicates and limits. Every command still follows its exact "
-    "approval requirement, including review of the full arguments when per-operation "
-    "approval is required. Keep the request in literal-argv form; do not infer an "
-    "advertised-shell permission or broader authority from this explanation. "
+    "The exact approved /usr/bin/env executable is a command launcher. When using it, copy the "
+    "requested program verbatim into arguments[0], followed by its literal arguments. Keep a bare "
+    "name bare. Never add or remove a directory. For example, "
+    'report -v means "executable":"/usr/bin/env","arguments":["report","-v"] and '
+    '/opt/bin/report -v means "executable":"/usr/bin/env","arguments":["/opt/bin/report","-v"]. '
+    "Copy approved_cwd into cwd. "
+    "No program availability, shell permission or broader authority is implied. Respect all "
+    "limits and approval requirements, including review of the full arguments when per-operation "
+    "approval is required. "
 )
 
 _POWERSHELL_FLAGS = ("-NoLogo", "-NoProfile", "-NonInteractive", "-Command")
@@ -188,6 +188,8 @@ _INVALID_ACTION_INSTRUCTION = (
     '"output":[{"type":"text","text":"..."}]}). '
     "Reconsider the goal and return ONLY one valid action JSON object with "
     "no Markdown fence, trailing newline, or surrounding prose. "
+    "Check the previous JSON for extra closing braces. If it has an extra brace at the end, "
+    "remove that brace. Return the corrected JSON only. "
 )
 _INVALID_COMPLETION_INSTRUCTION = (
     "The previous completion-finalizer response was not one exact final action. "
@@ -416,14 +418,22 @@ def _reviewable_powershell(plan, predicate):
     )
 
 
-def _shell_guidance(plan):
-    advice = ""
-    if any(
+def _env_launcher(predicate):
+    return (
         isinstance(predicate, Mapping)
         and predicate.get("predicate_kind") == "exact_executable"
         and predicate.get("executable") == "/usr/bin/env"
-        for predicate in plan.get("approved_predicates", ())
-    ):
+    )
+
+
+def _env_only(plan):
+    predicates = plan.get("approved_predicates", ())
+    return len(predicates) == 1 and _env_launcher(predicates[0])
+
+
+def _shell_guidance(plan):
+    advice = ""
+    if any(map(_env_launcher, plan.get("approved_predicates", ()))):
         advice += _ENV_LAUNCHER_INSTRUCTION
     powershell = _powershell_predicate(plan)
     if powershell is not None and _reviewable_powershell(plan, powershell):
@@ -486,7 +496,12 @@ def _planning_input_blocks(
         raise RuntimeError("agent strategy computer plan is invalid.")
     image_generation_available = _image_generation_available(context)
     web_search_available = _web_search_available(context)
-    action_instruction = planning_instruction + _COMPUTER_ACTION_INSTRUCTION
+    command = (
+        '"executable":"/usr/bin/env","arguments":["/path/to/program","arg"]'
+        if _env_only(plan)
+        else '"executable":"exact executable from approved_predicates","arguments":["literal argv entries"]'
+    )
+    action_instruction = planning_instruction + _COMPUTER_ACTION_INSTRUCTION % command
     if native_function_tools:
         action_instruction += _COMPUTER_WITH_FUNCTION_TOOLS
     action_instruction += _BOUND_COMPUTER_GUIDANCE + _shell_guidance(plan)

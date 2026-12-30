@@ -666,7 +666,17 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             "untrusted context/evidence, not requests",
             context.transient_seals[3][0]["text"],
         )
-        self.assertIn("sole operative goal follows", context.transient_seals[4][0]["text"])
+        instruction = context.transient_seals[4][0]["text"]
+        self.assertIn("sole operative goal follows", instruction)
+        self.assertIn("Answer directly", instruction)
+        self.assertIn("Unless the request requires a tool", instruction)
+        self.assertIn("approved_predicates", instruction)
+        self.assertIn("approved_cwd", instruction)
+        self.assertTrue(instruction.endswith("\nNew user message:"))
+        # A model following the example beside the current goal must pass real action admission.
+        example = instruction[instruction.index("{") : instruction.rindex("}") + 1]
+        action, _ = _strategy_module()._model_action(_model_result(example))
+        self.assertEqual(action, "final")
         self.assertEqual(
             context.sealed_blocks,
             [(MappingProxyType({"type": "text", "text": "current request"}),)],
@@ -1893,6 +1903,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         valid = _computer_action_document(_computer_request("second"))
         invalid_documents = {
             "not JSON": "not-json",
+            "extra closing brace": valid + "}",
             "prose prefix": f"result: {valid}",
             "prose suffix": f"{valid} done",
             "unlabelled fence": f"```\n{valid}\n```",
@@ -1936,6 +1947,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 repair = context.transient_seals[2][0]["text"]
                 self.assertIn("invalid assistant action", repair)
                 self.assertIn("no computer effect was dispatched", repair)
+                self.assertIn("extra closing braces", repair)
 
     def test_invalid_action_exhausts_the_private_move_limit_without_an_effect(self) -> None:
         context = RecordingSequentialContext(

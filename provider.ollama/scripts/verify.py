@@ -11,6 +11,7 @@ import signal
 import stat
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 import unittest
@@ -22,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ollama_sources as sources  # noqa: E402
 
 _SOURCE_ENVIRONMENT_KEYS = ("BRANESPACE_CORE_ROOT", "PYTHONPATH", "PYTHONHOME")
-_EXPECTED_TEST_COUNT = 198
+_EXPECTED_TEST_COUNT = 207
 _TEST_TIMEOUT_SECONDS = 900
 _RUFF_TIMEOUT_SECONDS = 60
 _PROCESS_CLEANUP_TIMEOUT_SECONDS = 5
@@ -235,6 +236,17 @@ def _unittest_result_passes(result: unittest.TestResult) -> bool:
     )
 
 
+def _source_dependencies(core: Path) -> str:
+    # -S skips .pth hooks. Admit only the selected Core venv's dependency directory.
+    prefix = core / ".venv"
+    library = Path(sysconfig.get_path("purelib"))
+    if Path(sys.prefix) != prefix or not library.is_dir():
+        raise SystemExit("source dependencies require the selected Core virtual environment")
+    if not library.resolve().is_relative_to(prefix):
+        raise SystemExit("source dependencies escaped the Core virtual environment")
+    return str(library)
+
+
 def _run_unittest_child(
     *,
     mode: str,
@@ -254,6 +266,7 @@ def _run_unittest_child(
                 and "site-packages" not in item
                 and not _is_within(Path(item), provider_root)
             ],
+            _source_dependencies(expected_core_root),
         ]
     else:
         sys.path.insert(0, str(provider_root))
@@ -345,7 +358,7 @@ def _verify_parent(arguments: argparse.Namespace) -> int:
             prefix=source_prefix,
         )
         child_mode = "source"
-        isolation_flags = ["-S", "-B"]
+        isolation_flags = ["-I", "-S", "-B"]
     else:
         raise SystemExit("choose exactly one of --installed-core or --core-root")
 

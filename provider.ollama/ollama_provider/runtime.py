@@ -96,6 +96,7 @@ from ollama_provider.protocol import (
     prepare_model_request,
     retained_model_details,
 )
+from ollama_provider.sizing import model_advice, sizing_budget
 from ollama_provider.structured_outputs import (
     StructuredTranslationError,
     register_structured_contract,
@@ -644,6 +645,17 @@ def _discover_ollama_model_options(
                 url=f"{base_url}/ps",
                 timeout=_ollama_metadata_timeout(discovery_deadline),
             )
+    advise = (
+        capability_name == MODEL_INFER_CAPABILITY_NAME
+        and getattr(query, "include_model_advice", False) is True
+    )
+    if advise:
+        budget = sizing_budget(base_url, running)
+        weights = {
+            row["model"]: row.get("size")
+            for row in tags_response["models"]
+            if type(row) is dict and type(row.get("model")) is str
+        }
     provisional_options: list[tuple[dict[str, object], str]] = []
     immediate_hits = []
     for model_id, digest in candidates:
@@ -681,6 +693,16 @@ def _discover_ollama_model_options(
             and getattr(query, "include_input_support", False) is True
         ):
             option["supports_image_input"] = "vision" in capabilities
+        if available and advise:
+            option["model_advice"] = model_advice(
+                show_response,
+                weights[model_id],
+                budget,
+                running,
+                model_id,
+                digest,
+                settings.get("num_ctx"),
+            )
         if requested_model_id is not None:
             provisional_options.append((option, digest))
             break

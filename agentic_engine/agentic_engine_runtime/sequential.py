@@ -21,6 +21,7 @@ from agentic_engine_runtime.model_context import (
     _completion_finalizer_blocks,
     _computer_text_evidence,
     _configured_instructions,
+    _env_only,
     _image_generation_available,
     _invalid_action_context_blocks,
     _invalid_completion_context_blocks,
@@ -671,6 +672,24 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
         + '\nRespond with ONLY one JSON object using exact "schema_id":"agentic_engine.action.v1"'
         ' and "schema_version":1 (no Markdown fences or surrounding prose).'
     )
+    if has_conversation_history and function_tools is None:
+        executable = (
+            'use "executable":"/usr/bin/env". Copy the requested program into arguments[0] '
+            "verbatim. Preserve full paths even when referring back to an earlier command"
+            if _env_only(context.computer_plan)
+            else "copy an executable from approved_predicates"
+        )
+        goal_instruction += (
+            " Answer directly when you can, including simple calculations and questions about "
+            "the conversation. Unless the request requires a tool, use "
+            '{"schema_id":"agentic_engine.action.v1",'
+            '"schema_version":1,"action":"final","output":[{"type":"text","text":"your answer"}]}.'
+            f" Otherwise propose one bound operation. For computer.execute, {executable}. "
+            "Copy approved_cwd into cwd. Wait for the result before reporting it."
+            "\n[End of context.]\nRespond only to the new message. For a greeting or acknowledgement, "
+            "reply to it alone. Do not resume earlier work unless the new message asks for it."
+            "\nNew user message:"
+        )
     fixed_layout.extend(
         context.seal_transient_blocks(({"type": "text", "text": goal_instruction},))
     )
@@ -806,6 +825,16 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                 continue
             invalid_action_attempts += 1
             if invalid_action_attempts >= 2:
+                _emit_activity(
+                    context,
+                    "reasoning_summary",
+                    {
+                        "summary": (
+                            "The model returned two replies without a valid next action. "
+                            "Try a different model for this task."
+                        )
+                    },
+                )
                 raise RuntimeError("agent strategy model action is invalid.") from None
             _emit_activity(
                 context,

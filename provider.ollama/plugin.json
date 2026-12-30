@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.ollama",
   "name": "Ollama Provider",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "type": "provider",
   "entrypoints": {
     "python": "ollama_provider.runtime:register"
@@ -12,6 +12,7 @@
     "ollama_provider/function_tools.py",
     "ollama_provider/protocol.py",
     "ollama_provider/runtime.py",
+    "ollama_provider/sizing.py",
     "ollama_provider/structured_outputs.py",
     "ollama_provider/token_usage.py",
     "ollama_provider/transport.py",
