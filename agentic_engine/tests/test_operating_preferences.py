@@ -131,6 +131,11 @@ class ActionAdmissionTests(unittest.TestCase):
                 self.assertEqual(context.computer_calls, [])
                 repairs = [item for item in context.activity if "revising" in str(item)]
                 self.assertEqual(len(repairs), 1)
+                kind, detail = context.activity[-1]
+                self.assertEqual(kind, "reasoning_summary")
+                self.assertIn("two replies", detail["summary"])
+                self.assertIn("different model", detail["summary"])
+                self.assertNotIn("not-json", str(context.activity))
 
     def test_valid_action_resets_only_the_consecutive_format_repair_budget(self):
         final = _model_result(_final_action_document(self.code))
@@ -173,34 +178,57 @@ class NativeActionGuidanceTests(unittest.TestCase):
         )
 
     def test_launcher_advice_requires_the_exact_approved_launcher(self):
-        for executable, kind, expected in (
-            ("/usr/bin/env", "exact_executable", True),
-            ("/usr/bin/printf", "exact_executable", False),
-            ("/usr/bin/env", "advertised_shell", False),
+        for executable, kind, mixed, expected in (
+            ("/usr/bin/env", "exact_executable", False, True),
+            ("/usr/bin/env", "exact_executable", True, True),
+            ("/usr/bin/printf", "exact_executable", False, False),
+            ("/usr/bin/env", "advertised_shell", False, False),
         ):
-            with self.subTest(executable=executable, kind=kind):
+            with self.subTest(executable=executable, kind=kind, mixed=mixed):
                 context = function_fixture.FunctionContext(
                     replies=(_final_action_document("Done."),)
                 )
                 self.plan(context, executable, kind=kind)
+                if mixed:
+                    first = context.computer_plan["approved_predicates"][0]
+                    context.computer_plan["approved_predicates"] += (
+                        dict(first, executable="/usr/bin/printf"),
+                    )
                 before = context.computer_plan
                 self.owner.strategy.handle(_request("Explain this short sentence."), context)
-                text = str(context.transient_seals)
+                text = context.transient_seals[0][0]["text"]
+                start = text.rindex('{"schema_id"', 0, text.index('"action":"computer.execute"'))
+                example, _ = json.JSONDecoder().raw_decode(text[start:])
                 self.assertEqual(
-                    "approved /usr/bin/env executable is a command launcher" in text,
+                    example["request"]["executable"] == "/usr/bin/env", expected and not mixed
+                )
+                self.assertEqual(
+                    '"executable":"/usr/bin/env","arguments":["/opt/bin/report","-v"]' in text,
                     expected,
                 )
+                self.assertEqual('"arguments":["report","-v"]' in text, expected)
+                self.assertEqual("approved /usr/bin/env executable" in text, expected)
                 self.assertIn('"action":"computer.execute"', text)
-                self.assertIn("not an exhaustive list of bound operations", text)
+                self.assertIn(
+                    "not an exhaustive list of bound operations", str(context.transient_seals)
+                )
                 self.assertIs(context.computer_plan, before)
                 self.assertEqual(context.function_calls, [])
                 self.assertEqual(context.computer_calls, [])
+
+                legacy = RecordingSequentialContext(memory_mode="disabled", settings={})
+                legacy.computer_plan = before
+                _strategy_module().handle(_request("Hello", metadata=_metadata()), legacy)
+                reminder = legacy.transient_seals[-1][0]["text"]
+                self.assertEqual('"executable":"/usr/bin/env"' in reminder, expected and not mixed)
+                self.assertIn("approved_cwd", reminder)
+                self.assertEqual(legacy.computer_calls, [])
 
     def test_native_action_survives_function_results_and_core_composed_requests(self):
         command = {
             "schema_version": 1,
             "executable": "/usr/bin/env",
-            "arguments": ["/usr/bin/printf", "%s", "synthetic result"],
+            "arguments": ["/opt/QA tools/printf", "%s", "synthetic result"],
             "cwd": "/synthetic/work",
         }
         context = function_fixture.ComposedInputContext(
@@ -685,8 +713,8 @@ class GuidanceSettingsTests(unittest.TestCase):
     def test_omitted_and_explicit_defaults_use_identical_instruction_bytes(self):
         # Pin both instruction packages for a run without visual input.
         expected = (
-            "b90aa5b443450c7d6c3b87d4d610cb61b245736f46bee32f616bf7507f8d747f",
-            "22d16dda8b121128ef2a5601d7cb2fee8be55596e5e6d1672fe9e3e01fb2c759",
+            "2b8fc9d1f333e07f415bd554cefda8801c6a0ec91d6129f8d20038ec7cd07105",
+            "99e5559a48310c154add700cf2c1e2ef85998e1602b0e44827869978f6539e19",
         )
         for settings in ({}, self.defaults()):
             with self.subTest(explicit=bool(settings)):
