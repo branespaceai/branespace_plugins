@@ -89,6 +89,21 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(dir="/tmp") as raw_temp_directory:
             private_temp = Path(raw_temp_directory).resolve(strict=True)
+            prefix = private_temp / ".venv"
+            library = prefix / "site-packages"
+            library.mkdir(parents=True)
+            with (
+                mock.patch.object(sys, "prefix", str(prefix)),
+                mock.patch.object(verify.sysconfig, "get_path", return_value=str(library)),
+            ):
+                self.assertEqual(verify._source_dependencies(private_temp), str(library))
+                with self.assertRaises(SystemExit):
+                    verify._source_dependencies(private_temp / "other")
+                library.rmdir()
+                library.symlink_to(private_temp)
+                with self.assertRaises(SystemExit):
+                    verify._source_dependencies(private_temp)
+
             hostile_environment = {
                 "ALL_PROXY": "http://private-proxy.invalid",
                 "AWS_SECRET_ACCESS_KEY": "private-credential",

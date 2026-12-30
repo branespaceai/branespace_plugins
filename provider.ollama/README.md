@@ -12,6 +12,8 @@ an explicit plugin source root.
 
 When Ollama returns an HTTP error before streaming any output, Branespace records the inference as failed. A lost reply after dispatch leaves the outcome uncertain. Inspect the original run before starting a new attempt.
 
+Version 0.1.37 lets compatible hosts request local model sizing advice. Estimates use model metadata, current residency and available memory evidence. They do not predict tool reliability. Model selection and downloads remain separate decisions.
+
 Version 0.1.35 lets Core check other exact local models for connected tools using the existing one-time compatibility review.
 
 Version 0.1.34 runs per-user Windows runtime setup non-interactively, starts the local daemon when the silent installer does not launch it, accepts dotted library model families and bare `:latest` model names during setup, and disables unrequested chain-of-thought during structured JSON schema extraction.
@@ -244,7 +246,7 @@ under the exact lexical Core `.venv/` directory required to run that lane; those
 toolchain bytes are not qualified evidence. The provider candidate itself and
 installed mode remain zero-ignored.
 
-Both modes require the exact 192-test provider-owned suite with zero failures,
+Both modes require the exact 207-test provider-owned suite with zero failures,
 errors, skips, expected failures, or unexpected successes. This prevents a
 silently reduced suite from qualifying merely because its remaining tests pass.
 
