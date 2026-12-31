@@ -278,12 +278,7 @@ Let an agent run commands you approve on your computer, or read your smart home.
 
 ## Install a plugin
 
-Before you install:
-
-- Integrations don't work in the installed app yet. To use one, [run Branespace from source](#run-from-source).
-- Some apps can't share a workspace yet if you want to back it up: Cutroom Studio with Simple CRM or Simple ERP, or Simple CRM, Simple ERP and Home Assistant together. With a database other than SQLite, Cutroom Studio and Home Assistant can't either. Uninstalling an app doesn't help, because its data stays.
-
-Then:
+To use an integration, [run Branespace from source](#run-from-source) for now.
 
 1. In Branespace, open **System → Settings → Plugins Manager**, find the plugin and choose **Review install**. If the button isn't there, the plugin is already on your computer: open it, choose **Install** and go to step 3.
 2. Check the version and, under **Registry listing**, the publisher. The first time, choose **Check package signing root** and compare all 64 characters of the fingerprint with `OFFICIAL_ROOT_SHA256` in [Branespace's source code](https://github.com/branespaceai/branespace/blob/ccd01ca01730a0224f64ddfeeb42cca58e214bd9/branespace/app/services/extensions/registry_acquisition/sources.py#L25). Choose **Trust this signing root** only if they match. Then choose **Install**.
