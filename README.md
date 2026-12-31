@@ -281,7 +281,7 @@ Let an agent run commands you approve on your computer, or read your smart home.
 Before you install:
 
 - Integrations don't work in the installed app yet. To use one, [run Branespace from source](#run-from-source).
-- Some apps can't share a workspace yet if you want to back it up: Cutroom Studio with Simple CRM or Simple ERP, or Simple CRM, Simple ERP and Home Assistant together. Uninstalling them later doesn't help.
+- Some apps can't share a workspace yet if you want to back it up: Cutroom Studio with Simple CRM or Simple ERP, or Simple CRM, Simple ERP and Home Assistant together. With a database other than SQLite, Cutroom Studio and Home Assistant can't either. Uninstalling an app doesn't help, because its data stays.
 
 Then:
 
