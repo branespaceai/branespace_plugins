@@ -286,7 +286,11 @@ Integrations don't work in the installed app yet. To use one, [run Branespace fr
 4. For a model or web search, open **System → Settings → Connections**, choose **Add connection** and enter your API key or account details, or the address of the server you run yourself. For a skill, a channel, an integration or Home Assistant, follow the setup in its README. A channel's setup page is under **System → Modules**.
 5. To open an app, choose **+ View** and pick it under **Installed modules**.
 6. To use a new model or web search, to let an agent use Simple CRM, Simple ERP, Home Assistant or an integration, or to show 3D scenes in a conversation, open **System → Settings → Profiles** and edit the agent's profile. The model is under **Agent & model**, everything else under **Tools & connections**.
-7. To have an agent work inside the 3D studio or the video editor, edit its profile first. Under **Tools from apps & connections**, choose at least one tool, such as `shumbark_show_scene` from Shumbark Studio 3D, and set the input option to **Unified tools, text and files**. Then open the app, choose **AI → Open Conversation** and pick that profile.
+7. To have an agent work inside the 3D studio or the video editor, its profile needs the input setting **Unified tools, text and files** and at least one tool, such as `shumbark_show_scene` from Shumbark Studio 3D. Change the setting first:
+   - In a profile without app tools, it's under **Tools from apps & connections → Conversation inputs**.
+   - In a profile that already has app tools, it's **Input support** under **Agent & model**. Then select its tools again.
+
+   Save the profile. In the app, choose **AI → Open Conversation** and pick it.
 
 ## Build your own
 
