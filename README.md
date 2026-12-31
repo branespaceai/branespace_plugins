@@ -79,8 +79,8 @@ Applications with their own interface. Your agent can work in them too.
 | :-- | :-- |
 | [Cutroom Studio](cutroom/README.md) | Edit video and effects in the browser |
 | [Shumbark Studio 3D](shumbark/README.md) | Model in 3D, by hand or by asking an agent, and review its changes before you apply them |
-| [Simple CRM](crm.simple/README.md) | Accounts, contacts, opportunities and activities. A small example to build on |
-| [Simple ERP](erp.simple/README.md) | Partners, inventory, orders, invoices and payments, without accounting. A small example to build on |
+| [Simple CRM](crm.simple/README.md) | Accounts, contacts, opportunities and activities. A small example to build on. A team can try sharing the records in a Supabase database |
+| [Simple ERP](erp.simple/README.md) | Partners, inventory, orders, invoices and payments, without accounting. A small example to build on. A team can try sharing the records in a Supabase database |
 
 </details>
 
