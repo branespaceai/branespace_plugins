@@ -63,11 +63,11 @@ An agent can use several plugins in one conversation. Here it checks the stock i
   <a href="cutroom/README.md"><picture><source media="(prefers-reduced-motion: reduce) and (min-width: 1012px)" srcset=".github/readme/card-cutroom-app-still.webp" width="49%"><source media="(prefers-reduced-motion: reduce)" srcset=".github/readme/card-cutroom-app-still.webp"><source media="(min-width: 1012px)" srcset=".github/readme/card-cutroom-app.webp" width="49%"><img src=".github/readme/card-cutroom-app.webp" width="410" alt="Cutroom Studio: a clip is added to the timeline and someone drags the playhead through it, then a timeline with several clips on two tracks."></picture></a>
 </p>
 
-Use the 3D studio and the video editor as they are, in a Chromium browser such as Chrome or Edge. Safari and Firefox haven't been checked yet. Simple CRM and Simple ERP are small examples to build on. The ERP keeps records but does no accounting.
+Use the 3D studio and the video editor as they are, in a Chromium browser such as Chrome or Edge. Simple CRM and Simple ERP are small examples to build on. The ERP keeps records but does no accounting.
 
 ## All plugins
 
-Open a group to see what each plugin does. Most plugins that connect to a service haven't been used with a live account or on Windows yet, and the Local PDF, Obsidian and Whisper skills haven't been tried on real files. Their READMEs say what was checked.
+Open a group to see what each plugin does. Read a plugin's README before you connect it to a service. It says what you need and what was checked.
 
 <details>
 <summary><strong>Apps</strong> · 4</summary>
@@ -124,7 +124,7 @@ Run models on your computer, or connect a cloud provider with your own account. 
 
 Each one connects your agent to a service through its MCP server, and you sign in with your own account.
 
-They don't work in the installed app yet, because they need **Core Remote Tool Catalog Caller**, which isn't in the app or the Registry. To use one, [run Branespace from source](#run-from-source). They also need **MCP Gateway** and **Connections** (listed as Core Connection Authorization) from the agent stack, and all but HubSpot and Salesforce need **MCP Connections**.
+To use one, [run Branespace from source](#run-from-source) for now. You also need **Core Remote Tool Catalog Caller**, which comes with the source, and **MCP Gateway** and **Connections** (listed as Core Connection Authorization) from the agent stack. All but HubSpot and Salesforce need **MCP Connections** too.
 
 | Plugin | What it connects to |
 | :-- | :-- |
@@ -135,7 +135,7 @@ They don't work in the installed app yet, because they need **Core Remote Tool C
 | [Linear](integration.linear/README.md) | Linear's official server |
 | [MCP Connections](integration.mcp/README.md) | Any other MCP server that has a public HTTPS address and supports MCP version 2026-07-28, with OAuth, a token or no sign-in |
 | [Neon](integration.neon/README.md) | Neon's server for Postgres projects, for development and testing only |
-| [Salesforce](integration.salesforce/README.md) | One Salesforce Hosted MCP Server. Sign-in is untested and probably needs a Branespace update first |
+| [Salesforce](integration.salesforce/README.md) | One Salesforce Hosted MCP Server. Read [what to expect](integration.salesforce/README.md#what-to-expect-and-known-blockers) before you set it up |
 | [Stripe](integration.stripe/README.md) | Stripe's official server |
 | [Vercel](integration.vercel/README.md) | Vercel's official server |
 | [Webflow](integration.webflow/README.md) | Webflow's server, for workspaces hosted outside the EU |
@@ -242,7 +242,7 @@ Let agents search the web. SearXNG uses a server you run or choose. The others n
 <summary><strong>Agent stack</strong> · 10</summary>
 <br>
 
-The parts an agent is made of. You choose its engine, context compaction, memory and task router in profiles, so another plugin can take the place of any of them. There's one of each so far.
+The parts an agent is made of. You choose its engine, context compaction, memory and task router in profiles, so another plugin can take the place of any of them. You can also write your own.
 
 Setup normally adds Agentic Engine, Compaction, Vector Memory, Vector Relevance and Scheduler. Install the others when you need them.
 
@@ -308,7 +308,7 @@ Start from one that does something similar.
 
 [Plugin anatomy](https://docs.branespace.ai/plugin-anatomy) explains the files, and the [Plugin SDK](https://docs.branespace.ai/sdk-today) lists what a plugin can declare.
 
-The Registry can't list other publishers' skills yet, or their plugins with code. For now, people can import your skill in **Plugins Manager → Skills**. For a plugin with code, they can run Branespace from source.
+People can import your skill in **Plugins Manager → Skills**. For your plugins with code, they need Branespace [from source](#run-from-source) for now.
 
 <a name="run-from-source"></a>
 <details>
