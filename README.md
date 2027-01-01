@@ -124,7 +124,7 @@ Run models on your computer, or connect a cloud provider with your own account. 
 
 Each one connects your agent to a service through its MCP server, and you sign in with your own account.
 
-To use one, [run Branespace from source](#run-from-source) for now. You also need **Core Remote Tool Catalog Caller**, which comes with the source, and **MCP Gateway** and **Connections** (listed as Core Connection Authorization) from the agent stack. All but HubSpot and Salesforce need **MCP Connections** too.
+To use one, [run Branespace from source](#run-from-source) for now. You also need **MCP Gateway** and **Connections** (listed as Core Connection Authorization) from the agent stack, and then **Core Remote Tool Catalog Caller**, which comes with the source. All but HubSpot and Salesforce need **MCP Connections** too.
 
 | Plugin | What it connects to |
 | :-- | :-- |
@@ -308,7 +308,7 @@ Start from one that does something similar.
 
 [Plugin anatomy](https://docs.branespace.ai/plugin-anatomy) explains the files, and the [Plugin SDK](https://docs.branespace.ai/sdk-today) lists what a plugin can declare.
 
-People can import your skill in **Plugins Manager → Skills**. For your plugins with code, they need Branespace [from source](#run-from-source) for now.
+People can import your skill in **Plugins Manager → Skills**, then choose **System → Restart**. For your plugins with code, they need Branespace [from source](#run-from-source) for now.
 
 <a name="run-from-source"></a>
 <details>
