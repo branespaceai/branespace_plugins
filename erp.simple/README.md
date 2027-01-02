@@ -149,6 +149,11 @@ per-user or per-tenant authorization.
 
 ## Semantic relevance
 
+**Current limit.** Conversation-based search for related Supabase records
+is unavailable. Core supplies message references and this plugin expects
+completed text. The request stops before any conversation text is sent.
+Shared record reads and writes work separately through the Data API.
+
 The plugin declares 47 mode-independent text facets across all eight record
 types. Every facet uses the shared `semantic.text.field_utf8_nfkc.v1`
 representation recipe and binds its presentable source to the record type's
@@ -156,9 +161,8 @@ exact `has_version` relation. Reference identifiers and integer amounts remain
 outside this first semantic slice.
 
 In `local` mode, Core owns the rebuildable local semantic projection. In
-`supabase` mode, relevance uses the declared `authority_query` route: the
-sealed eligible completed-conversation query material goes to the configured
-ERP Supabase authority, which owns document embedding, query embedding,
+`supabase` mode, the declared `authority_query` route requires sealed
+completed-conversation text. The ERP Supabase authority owns document embedding, query embedding,
 ranking, checkpointing, and immediate canonical current/tombstone filtering.
 The plugin neither downloads nor mirrors the remote ERP corpus, and the host
 does not silently fall back to local FTS or a local vector index.
@@ -213,14 +217,70 @@ migrations or deploy Edge Functions. Until the matching remote migrations and
 functions are explicitly provisioned, remote relevance fails closed. Local
 source verification does not establish compatibility of a remote deployment.
 
-Use a transactional migration runner such as `supabase db push` / `supabase db
-reset`, or `psql -v ON_ERROR_STOP=1 -f ...`; do not execute statements one by
-one. Then add exactly `branespace_erp_api` to the project's exposed Data API
-schemas.
+Use separate Supabase projects for CRM and ERP because their migration
+histories overlap. Run each file as a complete transaction and stop on the
+first error. Stay with the same migration tool throughout the upgrade.
+
+**Fresh sessions and upgrades.** File 5 recreates a function with
+`hnsw.ef_search = 100`. A new database session needs to load pgvector first.
+For a manual installation, run files 1–4 in order. Use a verified direct or
+session connection to your target database (shown here as a configured
+PostgreSQL service named `erp_owner`). From the plugin directory,
+use the following command for file 5. Then continue with file 6. Skip
+applied files.
+
+```sh
+psql -X -d service=erp_owner -v ON_ERROR_STOP=1 \
+  -c "select '[1]'::extensions.vector" \
+  -f supabase/migrations/20260927095401_relevance_cosine_contract.sql
+```
+
+**Supabase CLI.** In an empty private directory, copy only this plugin's
+`supabase/config.toml` and `supabase/migrations/` unchanged. Run `supabase link`
+for the intended project and check `supabase migration list`. Stop if the
+recorded versions do not match the beginning of the list above. Use a
+direct or session connection throughout.
+
+For a fresh install or an upgrade with **file 2 still pending**,
+run `supabase db push --dry-run`, check the pending files, then use
+`supabase db push` in one session. The same commands work after
+file 5 has been applied. Verify the result with `supabase migration list`.
+
+If the last applied file is **one of files 2–4**, load pgvector in the
+push session. Create a new `supabase/roles.sql` containing only this statement.
+
+```sql
+select '[1]'::extensions.vector;
+```
+
+The [CLI flag](https://supabase.com/docs/reference/cli/supabase-db-push)
+runs the entire roles file. Never reuse an existing file here. Check that
+the dry run lists exactly the expected pending migrations before continuing.
+
+```sh
+supabase db push --include-roles --dry-run
+supabase db push --include-roles
+supabase migration list
+```
+
+This procedure was tested locally with Supabase CLI 2.109.0. Other versions
+and hosted deployments may handle sessions differently.
+
+If you saw `permission denied to set parameter "hnsw.ef_search"`, confirm
+the failed transaction rolled back and check the recorded history first.
+Resume at the first missing file. Never reset a populated project, edit an
+installed package, grant superuser access or mark failed migrations applied.
+
+Then add exactly `branespace_erp_api` to the project's exposed Data API schemas.
 
 The additive relevance migration preserves canonical-table RLS. Its derived
 tables have RLS enabled and forced, and service traffic reaches them only
 through the fixed explicitly granted API functions.
+
+### Optional semantic services
+
+For shared records alone, skip to [Connect Branespace](#connect-branespace).
+These services do not resolve the [current search limitation](#semantic-relevance).
 
 Deploy the release-bound `erp-semantic-query`, `erp-semantic-worker`, and
 `erp-semantic-readiness` functions from `supabase/functions/`. Their
@@ -287,6 +347,8 @@ Keep the secret key only in Vault and send it only in the `apikey` header. Do
 not paste it into migration SQL, cron SQL, source, logs, or browser
 configuration. Use the Cron UI or query `cron.job` by the exact job name to
 inspect or remove the schedule.
+
+### Connect Branespace
 
 In Branespace, create the **Simple ERP Supabase** connection with the project
 root URL and a `secret_key` secret reference. Selecting `supabase` authority is
@@ -373,4 +435,4 @@ iframes load no npm package or CDN.
 
 For optional Supabase installations, follow the complete ordered migration list
 under [Provisioning Supabase](#provisioning-supabase). Apply all missing
-migrations explicitly before using this source release's remote relevance.
+migrations explicitly before using shared records.

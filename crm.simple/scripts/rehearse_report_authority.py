@@ -24,18 +24,14 @@ def main():
     )
     created = False
 
-    def sql(source, expected=None):
+    def sql(source, expected=None, *, user="postgres"):
         result = subprocess.run(
             [
                 "docker",
                 "exec",
                 "-i",
-                "-e",
-                "PGPASSWORD",
                 name,
                 "psql",
-                "-h",
-                "127.0.0.1",
                 "-X",
                 "-q",
                 "-A",
@@ -43,7 +39,7 @@ def main():
                 "-v",
                 "ON_ERROR_STOP=1",
                 "-U",
-                "brane_test",
+                user,
                 "-d",
                 "brane_test",
             ],
@@ -67,6 +63,7 @@ def main():
                 "run",
                 "-d",
                 "--pull=never",
+                "--network=none",
                 "--name",
                 name,
                 "--cpus=2",
@@ -115,16 +112,35 @@ def main():
                 raise RuntimeError("Disposable database readiness timed out.")
             time.sleep(0.25)
         sql(
-            "create role postgres superuser; create schema extensions; create role anon; create "
-            "role authenticated; create role service_role bypassrls;"
+            "create role postgres login nosuperuser bypassrls; "
+            "alter database brane_test owner to postgres; "
+            "create schema extensions authorization postgres; "
+            "create extension pgcrypto with schema extensions; "
+            "create extension vector with schema extensions; "
+            "create role anon; create role authenticated; create role service_role bypassrls; "
+            "grant anon, authenticated, service_role to postgres;",
+            user="brane_test",
         )
+        assert sql("show is_superuser") == "off"
+        history = None
         for path in sorted((ROOT / "supabase/migrations").glob("*.sql")):
             print("Applying " + path.name, flush=True)
-            sql(path.read_text())
-        source = next(
-            (ROOT / "supabase/migrations").glob("*_typed_report_history_generation_3.sql")
-        ).read_text()
-        sql(source)
+            source = path.read_text()
+            if path.name.endswith(
+                (
+                    "_relevance_cosine_contract.sql",
+                    "_query_reports_generation_2.sql",
+                    "_typed_report_history_generation_3.sql",
+                )
+            ):
+                # Each call starts a new session. Load pgvector before recreating
+                # the function with its existing hnsw.ef_search setting.
+                source = "select '[1]'::extensions.vector;\n" + source
+            sql(source)
+            if path.name.endswith("_typed_report_history_generation_3.sql"):
+                history = source
+                sql(history)
+        assert history is not None
         records = json.loads(
             sql(
                 "select jsonb_object_agg(record_type_id,declaration_digest) from "
@@ -302,7 +318,8 @@ def main():
             )
             == "t"
         )
-        sql(source)
+        # Later releases deliberately changed the validator bodies.
+        sql(history, "CRM report function baseline is incompatible")
         assert (
             sql("select count(*) from branespace_crm_private.query_report_contact_versions") == "3"
         )
@@ -315,7 +332,10 @@ def main():
     finally:
         if created:
             result = subprocess.run(
-                ["docker", "rm", "--force", name], capture_output=True, text=True, timeout=30
+                ["docker", "rm", "--force", "--volumes", name],
+                capture_output=True,
+                text=True,
+                timeout=30,
             )
             if result.returncode:
                 raise RuntimeError("Disposable CRM database cleanup failed.")

@@ -193,6 +193,11 @@ can access records only through the host's bounded record bridge.
 
 ## Semantic relevance
 
+**Current limit.** Conversation-based search for related Supabase records
+is unavailable. Core supplies message references and this plugin expects
+completed text. The request stops before any conversation text is sent.
+Shared record reads and writes work separately through the Data API.
+
 The same 23 text facets are declared for both authority modes. They use the
 shared `semantic.text.field_utf8_nfkc.v1` representation recipe and bind every
 presentable source to the record's exact `has_version` relation. Email, phone,
@@ -202,9 +207,8 @@ facet set.
 In local mode, Core materializes those declarations into the selected local
 relevance projection. In `supabase` mode, the route is `authority_query`: the
 configured Supabase project remains responsible for document embeddings, query
-embeddings, vector indexing, ranking, and freshness. Branespace sends only the
-eligible completed-conversation query material admitted by the sealed
-`relevance.query.v1` request. It does not download or mirror the CRM corpus, and
+embeddings, vector indexing, ranking, and freshness. The provider requires
+a sealed `relevance.query.v1` request. It does not download or mirror the CRM corpus, and
 it never substitutes host-side lexical or vector ranking when the remote route
 is unavailable.
 
@@ -295,15 +299,72 @@ migrations or deploy Edge Functions. Until the matching remote migrations and
 functions are explicitly provisioned, remote relevance fails closed. Local
 source verification does not establish compatibility of a remote deployment.
 
-Use a transactional migration runner such as `supabase db push` /
-`supabase db reset`, or invoke `psql` with `-v ON_ERROR_STOP=1 -f`; never execute
-the statements one by one. The baseline migration owns an explicit transaction,
+Use separate Supabase projects for CRM and ERP because their migration
+histories overlap. Run each file as a complete transaction and stop on the
+first error. Stay with the same migration tool throughout the upgrade.
+
+**Fresh sessions and upgrades.** Files 5–7 recreate a function with
+`hnsw.ef_search = 100`. A new database session needs to load pgvector first.
+For a manual installation, run files 1–4 in order. Use a verified direct or
+session connection to your target database (shown here as a configured
+PostgreSQL service named `crm_owner`). From the plugin directory,
+use the following command for file 5 and repeat it for files 6 and 7 with
+their respective paths. Then continue with files 8–12. Skip applied files.
+
+```sh
+psql -X -d service=crm_owner -v ON_ERROR_STOP=1 \
+  -c "select '[1]'::extensions.vector" \
+  -f supabase/migrations/20260927095400_relevance_cosine_contract.sql
+```
+
+**Supabase CLI.** In an empty private directory, copy only this plugin's
+`supabase/config.toml` and `supabase/migrations/` unchanged. Run `supabase link`
+for the intended project and check `supabase migration list`. Stop if the
+recorded versions do not match the beginning of the list above. Use a
+direct or session connection throughout.
+
+For a fresh install or an upgrade with **file 2 still pending**,
+run `supabase db push --dry-run`, check the pending files, then use
+`supabase db push` in one session. The same commands work after
+file 7 has been applied. Verify the result with `supabase migration list`.
+
+If the last applied file is **one of files 2–6**, load pgvector in the
+push session. Create a new `supabase/roles.sql` containing only this statement.
+
+```sql
+select '[1]'::extensions.vector;
+```
+
+The [CLI flag](https://supabase.com/docs/reference/cli/supabase-db-push)
+runs the entire roles file. Never reuse an existing file here. Check that
+the dry run lists exactly the expected pending migrations before continuing.
+
+```sh
+supabase db push --include-roles --dry-run
+supabase db push --include-roles
+supabase migration list
+```
+
+This procedure was tested locally with Supabase CLI 2.109.0. Other versions
+and hosted deployments may handle sessions differently.
+
+If you saw `permission denied to set parameter "hnsw.ef_search"`, confirm
+the failed transaction rolled back and check the recorded history first.
+Resume at the first missing file. Never reset a populated project, edit an
+installed package, grant superuser access or mark failed migrations applied.
+
+The baseline migration owns an explicit transaction,
 temporarily relaxes its private-table RLS only inside that transaction while it
 proves exact existing metadata, and rolls the entire change back on any
 mismatch. The additive relevance migration does not relax canonical-table RLS;
 its derived tables have RLS enabled and forced and are reachable only through
 the fixed API functions. Expose exactly the `branespace_crm_api` schema in the
 project's Data API settings.
+
+### Optional semantic services
+
+For shared records alone, skip to [Connect Branespace](#connect-branespace).
+These services do not resolve the [current search limitation](#semantic-relevance).
 
 Deploy the release-bound `crm-semantic-query`, `crm-semantic-worker`, and
 `crm-semantic-readiness` functions from `supabase/functions/`. Their
@@ -374,6 +435,8 @@ Keep the secret key only in Vault and send it only in the `apikey` header. Do
 not paste the credential into migration SQL, cron SQL, source, logs, or browser
 configuration. To inspect or remove the schedule, use the Supabase Cron UI or
 query `cron.job` by the exact job name above.
+
+### Connect Branespace
 
 Create a Supabase secret key for a trusted server-side Branespace installation.
 Do not use an anon or publishable key and never place this key in the browser.
@@ -473,7 +536,7 @@ iframes load no npm package or CDN.
 
 For optional Supabase installations, follow the complete ordered migration list
 under [Provisioning Supabase](#provisioning-supabase). Apply all missing
-migrations explicitly before using this source release's remote relevance.
+migrations explicitly before using shared records.
 
 
 ## Development: interactive results from ordinary SELECT
