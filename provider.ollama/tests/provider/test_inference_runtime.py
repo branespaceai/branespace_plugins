@@ -224,6 +224,8 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
         )
 
     def test_ollama_contextual_request_maps_utf8_text_artifacts_without_vision(self) -> None:
+        from branespace.plugin_api.model_context import native_request_bytes
+
         module = load_ollama_provider_module()
         c_content = b"// caf\xc3\xa9\r\nint main(void) {\r\n    return 0;\r\n}\r\n"
         cpp_content = b"int helper() { return 1; }\n"
@@ -328,6 +330,19 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(post_generate.call_args.kwargs["payload"]["prompt"], expected_prompt)
         self.assertNotIn("images", post_generate.call_args.kwargs["payload"])
+        with (
+            patch(
+                "ollama_provider.runtime._require_current_ollama_local_model",
+                return_value=("a" * 64, {}),
+            ),
+            patch("ollama_provider.runtime._get_ollama_json", return_value={"models": []}),
+        ):
+            prepared = module.prepare_model_request(
+                FakeModelInferRequest(request_payload), fake_context
+            )
+        self.assertEqual(
+            prepared.measurement.input_tokens, len(native_request_bytes(prepared.native_request))
+        )
         self.assertEqual(result["stop_reason"], "complete")
         self.assertEqual(
             result["provider_trace"]["request_schema"],

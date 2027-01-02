@@ -107,6 +107,8 @@ class StructuredOutputsTests(unittest.TestCase):
             {
                 "model": "llama3.2:test",
                 "prompt": "First block\n\nSecond block",
+                "truncate": False,
+                "shift": False,
                 "stream": False,
                 "system": generated[0]["body"]["system"],
                 "options": {"num_predict": 768},
@@ -492,6 +494,8 @@ class StructuredOutputsTests(unittest.TestCase):
             self.assertEqual(len(requests), 2)
             self.assertEqual(json.loads(requests[0]["system"].split("\n", 1)[1]), schema())
             self.assertNotIn("format", requests[0])
+            self.assertIs(requests[0]["truncate"], False)
+            self.assertIs(requests[0]["shift"], False)
             self.assertNotIn("system", requests[1])
             self.assertNotIn("format", requests[1])
         finally:

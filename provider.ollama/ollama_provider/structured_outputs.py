@@ -48,6 +48,8 @@ def generate_payload(request: ModelInferenceStructuredRequest, *, settings) -> d
     # This is one structured invocation, not an ordinary-contract fallback.
     base = {key: value for key, value in request.payload.items() if key != "result_schema"}
     payload = _ollama_request_payload(_model_inference_request(base), settings=settings)
+    # Standalone retention requests can reach generation without native preparation.
+    payload.update(truncate=False, shift=False)
     payload["system"] = (
         _RESULT_INSTRUCTION + request.payload["result_schema"]["schema_canonical_json"]
     )

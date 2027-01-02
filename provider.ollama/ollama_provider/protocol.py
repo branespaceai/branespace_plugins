@@ -6,6 +6,7 @@ import base64
 import binascii
 import json
 import math
+import re
 import struct
 import urllib.parse
 import urllib.request
@@ -687,12 +688,14 @@ def retained_model_details(response, capabilities):
     return details
 
 
-def inference_context_facts(settings, details, running, model_id, digest):
+def inference_context_facts(settings, details, running, model_id, digest, *, requested=None):
     from branespace.plugin_api.model_context import model_context_facts_payload
 
     allocated = settings.get("num_ctx")
     if allocated is not None and (type(allocated) is not int or allocated <= 0):
         raise OllamaProviderRuntimeError("invalid runtime context allocation")
+    if allocated is None and type(requested) is int and requested > 0:
+        allocated = requested
     if allocated is None and type(running) is dict and type(running.get("models")) is list:
         matches = [
             row
@@ -703,6 +706,14 @@ def inference_context_facts(settings, details, running, model_id, digest):
             value = matches[0].get("context_length")
             if type(value) is int and value > 0:
                 allocated = value
+    # A cold GGUF model may already have a configured server context. Never
+    # enlarge it through a fallback or another client's larger loaded runner.
+    serving = details.get("serving_context_length", 0)
+    if settings.get("num_ctx") is None:
+        if type(serving) is not int or not 0 <= serving < 2**31:
+            raise OllamaProviderRuntimeError("invalid serving context allocation")
+        if serving:
+            allocated = min(allocated, serving) if allocated else serving
     # Architecture bounds the fallback, but does not establish allocation.
     info = details.get("model_info", {})
     architectural = info.get(str(info.get("general.architecture")) + ".context_length")
@@ -714,12 +725,33 @@ def inference_context_facts(settings, details, running, model_id, digest):
     )
 
 
-def prepare_model_request(request, context):
-    """Ollama has no tokenize endpoint: estimate text bytes and image token reserves.
+def _text_tokens(text: bytes) -> int:
+    # Charge a byte each for dense runs, numbers, punctuation and non-ASCII.
+    # Short prose words often include a preceding space in their first token.
+    saved = sum(
+        len(match[0]) - (len(match[1]) + 5) // 6
+        for match in re.finditer(rb" ?([A-Za-z]+)", text)
+        if len(match[1]) <= 20 and (match[1].islower() or match[1].istitle())
+    )
+    # Even highly repetitive prose pays at least one token per three bytes.
+    return max(len(text) - saved, (len(text) + 2) // 3)
 
-    Complete text, the model template and explicit image estimates participate.
-    This is never an exact tokenizer result or a capacity guarantee.
-    """
+
+def _plain_input_tokens(native, template):
+    """Estimate a generate prompt without counting JSON escapes as model text."""
+    from branespace.plugin_api.model_context import native_request_bytes
+
+    # Count literal template text and allow for expansion of Go directives.
+    # Never render template code or assume this is an exact tokenizer count.
+    source = template.encode()
+    literal = re.sub(rb"{{[^{}]*}}", b"#", source)
+    framing = max(_text_tokens(literal), (len(source) + 3) // 4)
+    envelope = native_request_bytes({**native, "prompt": ""})
+    return _text_tokens(native["prompt"].encode()) + framing + len(envelope)
+
+
+def prepare_model_request(request, context):
+    """Estimate the complete native request. Ollama exposes no exact tokenizer here."""
     from branespace.plugin_api.model_context import (
         TokenCountKind,
         parse_model_context_facts,
@@ -738,9 +770,8 @@ def prepare_model_request(request, context):
     connection = context.require_default_connection(OLLAMA_CONNECTION_TYPE_ID)
     settings = dict(connection.settings)
     requested = getattr(context, "requested_model_context_tokens", None)
-    if settings.get("num_ctx") is None and type(requested) is int and requested > 0:
-        settings["num_ctx"] = requested
     base_url = _ollama_base_url(settings)
+    plain = False
     if isinstance(request.payload, Mapping) and "result_schema" in request.payload:
         native = generate_payload(parse_structured(request.payload), settings=settings)
         capability = "completion"
@@ -751,6 +782,7 @@ def prepare_model_request(request, context):
             else (None, request.payload)
         )
         parsed = _model_inference_request(base)
+        plain = tool_request is None and type(parsed) is ModelInferenceRequest
         native = _ollama_request_payload(
             parsed, settings=settings, model_input=_ollama_model_input(parsed)
         )
@@ -777,6 +809,7 @@ def prepare_model_request(request, context):
             running,
             native["model"],
             digest,
+            requested=requested,
         )
     )
     if facts.runtime_context_tokens is not None:
@@ -792,15 +825,21 @@ def prepare_model_request(request, context):
         and "result_schema" not in request.payload
     ):
         native["stream"] = True
+    # Refuse overflow for both the measured request and any sealed image fallback.
+    native.update(truncate=False, shift=False)
     alternative = without_images(native)
-    if alternative is not None and "vision" not in _ollama_model_capabilities(details):
-        native, alternative = alternative, None
+    if plain:
+        tokens = _plain_input_tokens(native, template)
+    else:
+        if alternative is not None and "vision" not in _ollama_model_capabilities(details):
+            native, alternative = alternative, None
+        tokens = estimate_input_tokens(native, settings) + len(template.encode("utf-8"))
     return prepared_native_model_request(
         core_request=request.payload,
         native_request=native,
         image_fallback=alternative,
         facts=facts,
-        input_tokens=estimate_input_tokens(native, settings) + len(template.encode("utf-8")),
+        input_tokens=tokens,
         kind=TokenCountKind.ESTIMATED,
-        method="ollama.native-text-template.configured-image-tokens.v1",
+        method="ollama.native-text-template.configured-image-tokens.v2",
     )

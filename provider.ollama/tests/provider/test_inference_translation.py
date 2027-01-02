@@ -28,6 +28,86 @@ from tests.provider.support import (
 
 
 class OllamaProviderRuntimeTests(unittest.TestCase):
+    def test_small_loaded_window_budgets_the_whole_agent_prompt_and_reserves_output(self):
+        from branespace.app.services.governance.connection_context.native_model import (
+            NativeModelRequestCustody,
+        )
+        from branespace.plugin_api.model_context import native_request_bytes
+        from ollama_provider import runtime
+        from ollama_provider.protocol import prepare_model_request
+
+        model = "local:test"
+        context = FakeOllamaContext(settings={})
+        context.model_response_streaming = True
+        running = {"models": [{"name": model, "digest": DIGEST_A, "context_length": 8192}]}
+        details = {
+            "model_info": {"general.architecture": "test", "test.context_length": 40960},
+            "template": "{{ if .System }}{{ .System }}{{ end }}" * 45 + "{{ .Prompt }}",
+        }
+
+        # A first Agent turn includes planning, workspace and approval instructions.
+        prompt = (
+            "Keep permission checks active. Use only the approved workspace. "
+            "Never repeat an uncertain action.\n"
+        ) * 70 + "What is 2 plus 3?"
+        request = FakeModelInferRequest(
+            model_request_payload((prompt,), model, max_output_tokens=4096)
+        )
+        with (
+            patch.object(runtime, "_get_ollama_json", return_value=running),
+            patch.object(
+                runtime, "_require_current_ollama_local_model", return_value=(DIGEST_A, details)
+            ),
+        ):
+            plan = prepare_model_request(request, context)
+        native = plan.native_request
+        usable = (8192 - 4096) * 85 // 100
+        self.assertGreater(len(native_request_bytes(native)) + len(details["template"]), 8192)
+        self.assertLessEqual(plan.measurement.input_tokens, usable)
+        self.assertEqual(plan.measurement.kind.value, "estimated")
+        self.assertEqual(native["options"], {"num_ctx": 8192, "num_predict": 4096})
+        self.assertEqual(native["prompt"], prompt)
+        self.assertIs(native["stream"], True)
+        self.assertIs(native["truncate"], False)
+        self.assertIs(native["shift"], False)
+        plan.measurement.require_request(native_request_bytes(native))
+        # A server refusal must not trigger an unguarded second submission.
+        context.model_request_prepared = True
+        context.consume_prepared_model_request = NativeModelRequestCustody(plan).consume
+        with (
+            patch.object(
+                runtime, "_require_current_ollama_local_model", return_value=(DIGEST_A, details)
+            ),
+            patch.object(
+                runtime, "_post_ollama_streaming_json", side_effect=runtime._OllamaHttpFailure
+            ) as send,
+            patch.object(runtime, "_post_ollama_json") as other,
+        ):
+            result = runtime.handle_model_infer(request, context)
+        self.assertIsInstance(result, CapabilityProviderFailure)
+        send.assert_called_once()
+        self.assertEqual(
+            native_request_bytes(send.call_args.kwargs["payload"]), native_request_bytes(native)
+        )
+        other.assert_not_called()
+
+    def test_long_or_dense_input_still_exceeds_the_small_window(self):
+        from ollama_provider.protocol import _plain_input_tokens
+
+        usable = (8192 - 4096) * 85 // 100
+        template = "{{ if .System }}{{ .System }}{{ end }}" * 45 + "{{ .Prompt }}"
+        for sample in ("Keep all protected instructions. " * 600, "qzxjkv " * 1350):
+            self.assertGreater(_plain_input_tokens({"prompt": sample}, template), usable)
+        for dense in ("1", "\u754c", "!", "z", "zZ"):
+            with self.subTest(dense=dense):
+                text = dense * 3600
+                self.assertGreaterEqual(
+                    _plain_input_tokens({"prompt": text}, ""), len(text.encode())
+                )
+        self.assertGreater(
+            _plain_input_tokens({"prompt": "Hi"}, "9" * 3600 + "{{ .Prompt }}"), usable
+        )
+
     def test_native_preparation_distinguishes_architecture_and_pinned_allocation(self):
         import ollama_provider.protocol
         import ollama_provider.runtime
@@ -37,15 +117,23 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
             "template": "model template",
         }
         request = FakeModelInferRequest(model_request_payload(("héllo",), model_id="custom:test"))
-        for settings, requested, expected in (
-            ({}, None, 8192),
-            ({}, 16000, 16000),
-            ({"num_ctx": 4096}, 16000, 4096),
+        for settings, requested, loaded, serving, expected in (
+            ({}, None, 8192, 0, 8192),
+            ({}, 16000, 8192, 0, 16000),
+            ({"num_ctx": 4096}, 16000, 8192, 8192, 4096),
+            ({}, None, None, 8192, 8192),
+            ({}, None, 4096, 8192, 4096),
+            ({}, None, 32000, 8192, 8192),
+            ({}, 32000, None, 8192, 8192),
+            ({"num_ctx": 16000}, None, None, 8192, 16000),
         ):
+            details["serving_context_length"] = serving
             ctx = FakeOllamaContext(settings=settings)
             ctx.requested_model_context_tokens = requested
             with (
-                self.subTest(settings=settings, requested=requested),
+                self.subTest(
+                    settings=settings, requested=requested, loaded=loaded, serving=serving
+                ),
                 patch.object(
                     ollama_provider.runtime,
                     "_require_current_ollama_local_model",
@@ -56,18 +144,95 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
                     "_get_ollama_json",
                     return_value={
                         "models": [
-                            {"name": "custom:test", "digest": DIGEST_A, "context_length": 8192}
+                            {"name": "custom:test", "digest": DIGEST_A, "context_length": loaded}
                         ]
+                        if loaded
+                        else []
                     },
                 ),
             ):
                 prepared = ollama_provider.protocol.prepare_model_request(request, ctx)
-            self.assertEqual(prepared.facts.context_window_tokens, 131072)
-            self.assertEqual(prepared.facts.runtime_context_tokens, expected)
-            self.assertEqual(prepared.facts.model_revision, DIGEST_A)
-            self.assertEqual(prepared.native_request["options"]["num_ctx"], expected)
-            self.assertEqual(prepared.measurement.kind.value, "estimated")
-            prepared.require_core_request(request.payload)
+                self.assertEqual(prepared.facts.context_window_tokens, 131072)
+                self.assertEqual(prepared.facts.runtime_context_tokens, expected)
+                self.assertEqual(prepared.facts.model_revision, DIGEST_A)
+                self.assertEqual(prepared.native_request["options"]["num_ctx"], expected)
+                self.assertEqual(prepared.measurement.kind.value, "estimated")
+                prepared.require_core_request(request.payload)
+
+        for invalid in (True, -1, "8192", 2**31):
+            with (
+                self.subTest(serving=invalid),
+                self.assertRaises(ollama_provider.protocol.OllamaProviderRuntimeError),
+            ):
+                ollama_provider.protocol.inference_context_facts(
+                    {}, {"serving_context_length": invalid}, {}, "custom:test", DIGEST_A
+                )
+
+    def test_prepared_chat_and_generate_refuse_overflow_without_downgrade(self):
+        import base64
+        import hashlib
+
+        from branespace.app.services.governance.connection_context.native_model import (
+            NativeModelRequestCustody,
+        )
+        from ollama_provider import runtime
+        from ollama_provider.protocol import prepare_model_request
+        from tests.provider.test_function_tools import request_payload as tools_payload
+        from tests.provider.test_structured_outputs import request_payload as structured_payload
+
+        raw = b"small image fixture"
+        image = {
+            "type": "artifact",
+            "artifact_id": "11111111-1111-4111-8111-111111111111",
+            "artifact_version_id": "22222222-2222-4222-8222-222222222222",
+            "content_object_id": hashlib.sha256(raw).hexdigest(),
+            "display_name": "photo.png",
+            "media_type": "image/png",
+            "size_bytes": len(raw),
+            "encoding": "base64",
+            "data": base64.b64encode(raw).decode("ascii"),
+        }
+        details = show_model(capabilities=["tools", "completion", "vision"])
+        for route, payload, with_image in (
+            ("/generate", structured_payload(), False),
+            ("/chat", tools_payload(), False),
+            ("/generate", model_request_payload(("Describe.",), "local:test"), True),
+            ("/chat", tools_payload(), True),
+        ):
+            if with_image:
+                payload["input"].append(image)
+            for fallback in (False, True) if with_image else (False,):
+                failures = [runtime.OllamaHttpErrorResponse]
+                if fallback:
+                    failures.insert(0, runtime.OllamaImageInputUnsupported)
+                with (
+                    self.subTest(route=route, image=with_image, fallback=fallback),
+                    patch.object(runtime, "_get_ollama_json", return_value={"models": []}),
+                    patch.object(
+                        runtime,
+                        "_require_current_ollama_local_model",
+                        return_value=(DIGEST_A, details),
+                    ),
+                    patch.object(
+                        runtime, "_run_ollama_http_transport_process", side_effect=failures
+                    ) as send,
+                ):
+                    request = FakeModelInferRequest(payload)
+                    context = FakeOllamaContext(settings={"num_ctx": 8192})
+                    custody = NativeModelRequestCustody(prepare_model_request(request, context))
+                    context.model_request_prepared = True
+                    context.consume_prepared_model_request = custody.consume
+                    context.consume_prepared_image_fallback = custody.consume_image_fallback
+                    result = runtime.handle_model_infer(request, context)
+                    self.assertIsInstance(result, CapabilityProviderFailure)
+                    self.assertEqual(send.call_count, len(failures))
+                    for index, call in enumerate(send.call_args_list):
+                        wire = call.args[0]
+                        self.assertTrue(wire.full_url.endswith(route))
+                        body = json.loads(wire.data)
+                        self.assertEqual(b'"images"' in wire.data, with_image and index == 0)
+                        self.assertIs(body.get("truncate"), False)
+                        self.assertIs(body.get("shift"), False)
 
     def test_prepared_revision_change_prevents_all_inference_dispatch(self):
         import ollama_provider.protocol

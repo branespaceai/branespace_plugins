@@ -10,6 +10,12 @@ Find **Ollama** in the [Branespace Registry](https://registry.branespace.ai).
 For local development, pass the parent `branespace_plugins` directory as
 an explicit plugin source root.
 
+Version numbers below describe when features changed. To use the provider,
+review a compatible release in Plugins Manager. Install it if needed, then
+enable and activate it. Check the exact model bindings and permissions after
+activation. Editing source or restarting Core leaves the activated release
+in place.
+
 When Ollama returns an HTTP error before streaming any output, Branespace records the inference as failed. A lost reply after dispatch leaves the outcome uncertain. Inspect the original run before starting a new attempt.
 
 Version 0.1.37 lets compatible hosts request local model sizing advice. Estimates use model metadata, current residency and available memory evidence. They do not predict tool reliability. Model selection and downloads remain separate decisions.
@@ -54,8 +60,7 @@ been verified. It does not grant inference or embedding permissions.
 Focused tests use synthetic installation effects, real Core activation/Jobs/HTTP,
 loopback transport peers and POSIX child-custody checks. No native installation or
 live model download is claimed by that evidence. Source installation packages and
-registry publication remain separate release-qualification work. Activate 0.1.25
-through the ordinary plugin lifecycle to use these changes.
+registry publication remain separate release-qualification work.
 
 ## Windows HTTP transport under development
 
@@ -68,9 +73,8 @@ Request content stays in framed stdin, never in process arguments.
 
 Portable Windows contract tests and real POSIX process tests cover this change.
 Native Windows execution and complete Core installation remain unverified; this
-transport change alone does not establish Windows support. Activate 0.1.19 and
-review exact current bindings through the ordinary plugin lifecycle; no release
-artifact or dependent compatibility pin was produced for this R&D slice.
+transport change alone does not establish Windows support. This R&D check
+produced no release artifact or dependent compatibility pin.
 
 ## Structured output
 
@@ -92,11 +96,9 @@ Native token accounting remains available.
 
 The selected model still needs ordinary text-generation support and may fail to
 produce a valid result; native schema APIs are not a prerequisite. Ollama Cloud
-and image embeddings remain outside this adapter's support. Activate source
-version 0.1.26 and review current exact bindings/permissions through the normal
-plugin lifecycle; editing source or restarting Core does not update an activated
-release. Focused fixtures establish protocol behavior, not model-quality or
-release qualification.
+and image embeddings remain outside this adapter's support. Focused fixtures
+cover protocol behavior. Model quality and release qualification require
+separate checks.
 
 ## Long text embeddings under development
 
@@ -120,8 +122,8 @@ recheck operation authority and connection identity, and share one bounded
 deadline. A partial failure returns no partial vector success and does not retry.
 
 The recipe and advertised capacity are part of the exact vector-space identity.
-After activating this source version, review the current embedding/profile
-bindings and permissions and explicitly rebuild affected indexes. Existing
+After changing the embedding recipe or capacity, review the embedding and
+profile bindings and permissions. Explicitly rebuild affected indexes. Existing
 uncertain jobs stay inspectable and are never silently repeated. Source edits or
 a Core restart alone do not replace an activated provider release.
 
@@ -246,9 +248,10 @@ under the exact lexical Core `.venv/` directory required to run that lane; those
 toolchain bytes are not qualified evidence. The provider candidate itself and
 installed mode remain zero-ignored.
 
-Both modes require the exact 207-test provider-owned suite with zero failures,
-errors, skips, expected failures, or unexpected successes. This prevents a
-silently reduced suite from qualifying merely because its remaining tests pass.
+Both modes require the provider suite to match the exact test count in
+[`scripts/verify.py`](scripts/verify.py) with zero failures, errors, skips,
+expected failures or unexpected successes. A reduced suite fails verification
+even if all remaining tests pass.
 
 ```console
 python scripts/verify.py \
